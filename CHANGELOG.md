@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Robustness test: the Art-Net, sACN, OSC, SNMP, console and ICMP parsers take 300,000 random, cut-off and corrupted packets without a crash.
+
 ## 1.0.0
 
 - First stable release: the development phase is complete. From here on there are fixes and smaller

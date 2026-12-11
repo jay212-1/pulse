@@ -52,3 +52,4 @@
 - 2026-11-21: Agent-Pakete heißen `pulse-agent-<v>-macos.zip`, `-windows-x86_64.zip` und `-x86_64-linux.tar.gz`, damit sie nicht auf die Endungen passen, mit denen der Launcher das App-Paket wählt (`.dmg`, `Pulse-Setup-*.exe`, `-linux-x86_64.tar.gz`). Der Agent ist eine einfache Datei im Zip, kein Installer.
 - 2026-11-21: Doppelklick auf `.pulse` über die Kopie von `open_files.rs` / `open_files_macos.rs` aus Blueprint (Suite-Muster: kopieren, kein gemeinsames Crate). Das ist der zweite `unsafe`-Teil (nur macOS, objc2), neben `icmp_windows.rs`.
 - 2026-11-21: Die Anleitung ist deutsch (`docs/ANLEITUNG.md`), mit den englischen Begriffen der Oberfläche; das README ist englisch wie bei Blueprint.
+- Netzwerk-Parser werden mit einem Zufallstest (beschädigte und abgeschnittene Pakete) gegen Abstürze geprüft; der Test liegt in `pulse-net/tests/malformed.rs`.
