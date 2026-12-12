@@ -108,6 +108,10 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
             *min_free_gb,
             port.unwrap_or(pulse_core::agent::PORT),
         )),
+        CheckKind::NdiPlayer { port } => Box::new(crate::player::PlayerProbe::new(
+            target,
+            port.unwrap_or(pulse_core::player::PORT),
+        )),
         CheckKind::Mdns { service, instance } => Box::new(MdnsProbe {
             target,
             service: service_short(service).to_string(),

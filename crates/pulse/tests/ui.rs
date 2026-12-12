@@ -578,3 +578,150 @@ fn devices_come_over_from_a_blueprint_exchange_file() {
     settle(&mut h);
     h.get_by_label_contains("Cannot import: ");
 }
+
+/// A fake NDI Screen on loopback: answers GET /status and takes POST /set.
+/// Returns its port and the changes it got.
+fn fake_player() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use pulse_core::player::{Display, Status as PStatus, Video};
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let got: Arc<Mutex<Vec<String>>> = Arc::default();
+    let state = Arc::new(Mutex::new(PStatus {
+        player: "ndi-screen".into(),
+        protocol: 1,
+        version: "0.1.0".into(),
+        host: "beamer-pc".into(),
+        source: "CAM-PC (Cam 1)".into(),
+        sources: vec!["CAM-PC (Cam 1)".into(), "CAM-PC (Cam 2)".into()],
+        connected: true,
+        video: Some(Video {
+            width: 1920,
+            height: 1080,
+            fps: 50.0,
+        }),
+        received_fps: 50.0,
+        shown_fps: 50.0,
+        signal_age_ms: Some(10),
+        displays: vec![
+            Display {
+                name: "Built-in".into(),
+                width: 3024,
+                height: 1964,
+            },
+            Display {
+                name: "Beamer".into(),
+                width: 1920,
+                height: 1080,
+            },
+        ],
+        on_display: Some("Beamer".into()),
+        output: true,
+        ..PStatus::default()
+    }));
+    let g = got.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let Ok(mut c) = c else { continue };
+            let mut buf = vec![0u8; 8192];
+            let mut n = 0;
+            // Head and body arrive in one or two reads.
+            for _ in 0..2 {
+                let Ok(k) = c.read(&mut buf[n..]) else { break };
+                n += k;
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let len = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= len {
+                        break;
+                    }
+                }
+            }
+            let text = String::from_utf8_lossy(&buf[..n]).to_string();
+            let body = text.split_once("\r\n\r\n").map(|x| x.1).unwrap_or("");
+            if text.starts_with("POST /set") {
+                g.lock().unwrap().push(body.to_string());
+                let ch: pulse_core::player::Change = serde_json::from_str(body).unwrap();
+                let mut s = state.lock().unwrap();
+                if let Some(src) = ch.source {
+                    s.source = src;
+                }
+                if let Some(t) = ch.test {
+                    s.test = t;
+                }
+            }
+            let out = serde_json::to_string(&*state.lock().unwrap()).unwrap();
+            let _ = c.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                    out.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (port, got)
+}
+
+#[test]
+fn an_ndi_screen_shows_what_it_plays_and_takes_a_new_source() {
+    let (port, got) = fake_player();
+    let mut h = harness();
+    let mut p = pulse_core::Profile::default();
+    let id = p.add_preset(
+        pulse_core::presets::Preset::NdiPlayer,
+        "Beamer PC",
+        "127.0.0.1",
+    );
+    for c in &mut p.device_mut(id).unwrap().checks {
+        if let pulse_core::CheckKind::NdiPlayer { port: pp } = &mut c.kind {
+            *pp = Some(port);
+        }
+    }
+    h.state_mut().start_document(p, None);
+    h.state_mut().selected = Some(id);
+    settle(&mut h);
+    wait(&mut h, "the player's answer", 15, |a| {
+        a.monitor.as_ref().unwrap().with(|s| {
+            s.engine
+                .device(id)
+                .is_some_and(|d| d.checks.len() == 2 && d.checks.values().all(|c| c.last.is_some()))
+        })
+    });
+    assert_eq!(device_status(h.state(), "Beamer PC"), Status::Ok);
+    h.get_by_label("NDI SCREEN");
+    shot(&mut h, "ndi-screen");
+    // In the NDI Screen card and in the check's card.
+    assert_eq!(
+        h.get_all_by_label_contains("Cam 1 1920x1080 at 50 fps on Beamer")
+            .count(),
+        2
+    );
+    // The first combo box of the card is the source.
+    h.get_all_by_role(egui::accesskit::Role::ComboBox)
+        .next()
+        .unwrap()
+        .click();
+    settle(&mut h);
+    h.get_by_label("CAM-PC (Cam 2)").click();
+    wait(&mut h, "the change at the player", 10, |_| {
+        !got.lock().unwrap().is_empty()
+    });
+    assert_eq!(got.lock().unwrap()[0], r#"{"source":"CAM-PC (Cam 2)"}"#);
+    wait(&mut h, "the new source in the panel", 10, |a| {
+        a.player_shows("CAM-PC (Cam 2)")
+    });
+    h.get_by_label("Test pattern").click();
+    wait(&mut h, "the test pattern change", 10, |_| {
+        got.lock().unwrap().len() == 2
+    });
+    assert_eq!(got.lock().unwrap()[1], r#"{"test":true}"#);
+}

@@ -48,7 +48,10 @@ fn metrics(c: &Check) -> Vec<(Metric, Option<(f64, bool)>)> {
         ],
         CheckKind::Tcp { .. } => vec![(Metric::ConnectMs, Some((t.latency_ms, true)))],
         CheckKind::Ndi { .. } => vec![(Metric::ConnectMs, None)],
-        CheckKind::Console { .. } | CheckKind::Snmp { .. } | CheckKind::Agent { .. } => {
+        CheckKind::Console { .. }
+        | CheckKind::Snmp { .. }
+        | CheckKind::Agent { .. }
+        | CheckKind::NdiPlayer { .. } => {
             vec![(Metric::AnswerMs, None)]
         }
         CheckKind::ArtNetUniverse { min_fps, .. } | CheckKind::SacnUniverse { min_fps, .. } => {

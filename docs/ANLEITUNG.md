@@ -2,7 +2,7 @@
 
 Pulse prüft vor und während der Show, ob die Technik erreichbar ist und läuft: Pult, Stageboxen,
 NDI-Quellen, Art-Net- und sACN-Universen, Tablets, Zuspiel- und Backup-Rechner, Switches. Daraus
-wird eine Ampel mit Begründung. Pulse fragt nur ab; es schreibt nie etwas auf ein Gerät.
+wird eine Ampel mit Begründung. Pulse fragt nur ab; es schreibt nie etwas auf ein Gerät – einzige Ausnahme ist NDI Screen (Abschnitt 4a), und nur auf Klick.
 
 Die Oberfläche ist englisch. Begriffe aus dem Programm stehen hier in `Code-Schrift`.
 
@@ -72,6 +72,7 @@ Der Ping-Sweep über das ganze Subnetz startet erst, wenn du `Start sweep` klick
 | Network switch | Ping |
 | Managed switch (SNMP) | Ping und Antwort auf SNMP v2c; mit eingetragenem Port auch dessen Zustand und Fehlerzähler |
 | Show computer with Pulse Agent | Rechnerzustand und laufende Programme über den Agent |
+| NDI Screen (NDI on a display) | Ping und NDI Screen: ist das Bild auf dem Display? Quelle und Display wählt man im Detail-Panel |
 | Wi-Fi access point, Other device | Ping |
 
 Jede Prüfung lässt sich im Inventar anpassen (Port, Universum, Grenzwerte), dazu pro Gerät das Interface.
@@ -119,6 +120,28 @@ Läuft ein Programm nicht oder antwortet der Agent nicht, wird das Gerät rot. W
 (Standard: unter 5 GB frei), ist die CPU dauerhaft ausgelastet oder der Speicher knapp, wird es gelb.
 Von Hand prüfen: im Browser `http://<adresse>:7471/status` öffnen. Wie der Agent beim Anmelden von
 selbst startet, steht in der `README.txt` im Paket.
+
+## 4a. NDI Screen: eine NDI-Quelle auf einem Display
+
+NDI Screen ist ein winziges Programm ohne Oberfläche (eigenes Repository `jay212-1/ndi-screen`). Es
+zeigt eine NDI-Quelle im Vollbild auf einem Display des Rechners, z. B. für einen Beamer oder einen
+Bühnenmonitor. Bedient wird es nur aus Pulse.
+
+1. Auf dem Rechner die NDI Tools (ndi.video) installieren und `ndi-screen` starten. Mit
+   `ndi-screen --autostart on` startet es bei jeder Anmeldung (Mac: auch wieder, falls es endet).
+   Die Firewall muss TCP 7472 erlauben.
+2. In Pulse das Gerät mit dem Preset `NDI Screen (NDI on a display)` und der Adresse des Rechners
+   anlegen.
+3. Im Detail-Panel des Geräts, Karte `NDI SCREEN`: unter `Source` die Quelle wählen (die Liste zeigt,
+   was der Rechner im Netz sieht), unter `Display` den Ausgang (`Automatic`: das letzte Display, das
+   nicht das Hauptdisplay ist), unter `Picture` Fit (schwarze Balken), Fill (beschnitten) oder
+   Stretch. `Test pattern` zeigt Farbbalken, um das richtige Display zu finden; `Output on` aus gibt
+   das Display wieder frei.
+
+Jede Wahl geht sofort an den Rechner, er merkt sie sich auch über einen Neustart. Rot wird das Gerät,
+wenn das Display schwarz bleibt: keine Quelle gewählt, kein Signal, Quelle nicht im Netz, Display
+nicht angeschlossen oder NDI-Runtime fehlt. Gelb: Testbild an, Ausgang aus, oder weniger Bilder als
+die Quelle sendet. Von Hand prüfen: `http://<adresse>:7472/status` im Browser.
 
 ## 5. Vor der Show: CHECK
 

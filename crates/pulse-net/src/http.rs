@@ -57,7 +57,7 @@ pub async fn get(
     }
 }
 
-fn parse_response(b: &[u8]) -> Option<(u16, String)> {
+pub(crate) fn parse_response(b: &[u8]) -> Option<(u16, String)> {
     let end = b.windows(4).position(|w| w == b"\r\n\r\n")?;
     let head = std::str::from_utf8(&b[..end]).ok()?;
     let status = head

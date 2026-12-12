@@ -21,6 +21,7 @@ mod icmp_windows;
 pub mod interfaces;
 pub mod mdns;
 pub mod monitor;
+pub mod player;
 pub mod probe;
 pub mod sacn;
 pub mod snmp;

@@ -9,12 +9,13 @@ reasons. Written in Rust (egui), for macOS, Windows and Linux.
 How to use it: [Anleitung](docs/ANLEITUNG.md) (German).
 
 - **One profile file** (`.pulse`) per venue or show: devices with their area, address, criticality
-  and checks. 19 presets fill in the checks (X32 / M32, X Air, Wing, Soundcraft Si, grandMA3,
+  and checks. 20 presets fill in the checks (X32 / M32, X Air, Wing, Soundcraft Si, grandMA3,
   Dante, NDI, Art-Net, sACN, switches, show computers and more).
 - **Checks that only ask:** ping (no admin rights needed), TCP ports, console queries over OSC,
   Art-Net nodes and universes with frame rate and conflicts, sACN universes with priorities,
   mDNS / Dante / NDI announcements, switch ports over SNMP v2c, and show computers through the
-  Pulse Agent. Pulse never writes to a device.
+  Pulse Agent. Pulse never writes to a device – except NDI Screen (`jay212-1/ndi-screen`), whose
+  source, display and fit are chosen in its detail card.
 - **One light:** green, yellow, red, with the reason in plain words, per area and overall.
   Hysteresis and flapping detection keep it calm; known problems can be acknowledged.
 - **Three modes:** CHECK to set up (monitor, pre-show check, inventory, discovery, event log),

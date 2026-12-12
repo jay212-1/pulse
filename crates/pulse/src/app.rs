@@ -132,6 +132,8 @@ pub struct App {
     nics: (Vec<pulse_net::Nic>, Option<Instant>),
     /// Note typed for an acknowledgement.
     pub ack_note: String,
+    /// Changes sent to NDI Screen players from the detail panel.
+    pub player: crate::app_player::PlayerCtl,
     /// File dialogs (off in tests).
     pub dialogs: bool,
     /// The demo's simulated devices.
@@ -171,6 +173,7 @@ impl App {
             discovering: false,
             nics: (Vec::new(), None),
             ack_note: String::new(),
+            player: Default::default(),
             dialogs: true,
             lan: true,
             sim: None,

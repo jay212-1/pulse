@@ -580,6 +580,9 @@ fn check_hint(k: &CheckKind) -> &'static str {
         CheckKind::Agent { .. } => {
             "Asks Pulse Agent on the computer: CPU, memory, free disk, and that the named programs run"
         }
+        CheckKind::NdiPlayer { .. } => {
+            "Asks NDI Screen on the computer whether its source is on the display; choose source and display in the detail panel"
+        }
     }
 }
 

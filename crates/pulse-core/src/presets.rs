@@ -34,12 +34,14 @@ pub enum Preset {
     AccessPoint,
     /// A show computer with Pulse Agent.
     AgentComputer,
+    /// A computer with NDI Screen: an NDI source on its display.
+    NdiPlayer,
     /// Anything else: ping.
     Generic,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 19] = [
+    pub const ALL: [Preset; 20] = [
         Preset::X32,
         Preset::XAir,
         Preset::Wing,
@@ -58,6 +60,7 @@ impl Preset {
         Preset::ManagedSwitch,
         Preset::AccessPoint,
         Preset::AgentComputer,
+        Preset::NdiPlayer,
         Preset::Generic,
     ];
 
@@ -80,6 +83,7 @@ impl Preset {
             Preset::Switch => "Network switch",
             Preset::ManagedSwitch => "Managed switch (SNMP)",
             Preset::AgentComputer => "Show computer with Pulse Agent",
+            Preset::NdiPlayer => "NDI Screen (NDI on a display)",
             Preset::AccessPoint => "Wi-Fi access point",
             Preset::Generic => "Other device (ping)",
         }
@@ -102,6 +106,7 @@ impl Preset {
             Preset::SacnSender => "Ping, and the sACN frames of universe 1 (at least 20 per second).",
             Preset::ManagedSwitch => "Ping, and the switch answers SNMP (read-only, community \"public\"). Add a port to watch it.",
             Preset::AgentComputer => "Ping, and Pulse Agent on the computer: CPU, memory, free disk, programs that must run.",
+            Preset::NdiPlayer => "Ping, and NDI Screen on the computer: the picture is on the display. Choose the source and display in the device's detail panel.",
             Preset::TabletWifi => "Ping with Wi-Fi limits (more latency allowed, loss matters).",
             Preset::ShowMaster => "Ping, and the Show Master web port 7400.",
             Preset::Lantern => "Ping, and the Lantern announcement (mDNS).",
@@ -119,6 +124,7 @@ impl Preset {
             Preset::SoundcraftSi => DeviceKind::Console,
             Preset::ManagedSwitch => DeviceKind::Switch,
             Preset::AgentComputer => DeviceKind::Computer,
+            Preset::NdiPlayer => DeviceKind::NdiPlayer,
             Preset::TabletWifi => DeviceKind::Tablet,
             Preset::ShowMaster | Preset::Lantern => DeviceKind::Computer,
             Preset::Switch => DeviceKind::Switch,
@@ -139,6 +145,7 @@ impl Preset {
             Preset::SoundcraftSi => "Si Impact",
             Preset::ManagedSwitch => "Switch",
             Preset::AgentComputer => "Show computer",
+            Preset::NdiPlayer => "NDI screen",
             Preset::TabletWifi => "Tablet",
             Preset::ShowMaster => "Show Master",
             Preset::Lantern => "Lantern",
@@ -197,6 +204,7 @@ impl Preset {
                 min_free_gb: 5.0,
                 port: None,
             }],
+            Preset::NdiPlayer => vec![CheckKind::NdiPlayer { port: None }],
             Preset::ShowMaster => vec![CheckKind::Tcp { port: 7400 }],
             Preset::Lantern => vec![CheckKind::Mdns {
                 service: LANTERN_SERVICE.into(),

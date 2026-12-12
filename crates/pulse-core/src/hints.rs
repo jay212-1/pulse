@@ -114,6 +114,12 @@ pub fn hints(d: &Device, last: &[Option<&ProbeResult>], nets: &[Net]) -> Vec<Str
             CheckKind::Agent { .. } if failed(r) && ping_ok && !msg.contains("not running") => say(
                 "The computer answers ping but not Pulse Agent: is the agent running there, and does its firewall allow TCP 7471?".into(),
             ),
+            CheckKind::NdiPlayer { .. } if failed(r) && ping_ok && msg.contains("not running") => say(
+                "The computer answers ping but NDI Screen does not: is it running there (ndi-screen --autostart on), and does its firewall allow TCP 7472?".into(),
+            ),
+            CheckKind::NdiPlayer { .. } if msg.contains("not found on the network") => say(
+                "The player does not see the source: is the sender running, and are both in the same network and NDI group? Multicast/mDNS problems hide NDI sources too.".into(),
+            ),
             CheckKind::Mdns { .. } | CheckKind::Ndi { .. } if failed(r) => say(
                 "Announcements use multicast: switches with IGMP snooping but no querier drop them after a few minutes. Check the switch's IGMP settings.".into(),
             ),

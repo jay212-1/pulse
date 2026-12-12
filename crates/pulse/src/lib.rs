@@ -9,6 +9,7 @@ pub mod app_discovery;
 pub mod app_inventory;
 mod app_log;
 pub mod app_monitor;
+pub mod app_player;
 pub mod app_preshow;
 pub mod app_show;
 pub mod app_start;

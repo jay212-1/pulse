@@ -20,6 +20,7 @@ pub mod history;
 pub mod model;
 pub mod osc;
 pub mod ping;
+pub mod player;
 pub mod presets;
 pub mod probe;
 pub mod profile;

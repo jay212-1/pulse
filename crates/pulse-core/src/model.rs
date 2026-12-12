@@ -44,6 +44,8 @@ pub enum DeviceKind {
     Console,
     Stagebox,
     NdiSource,
+    /// A computer that shows an NDI source on a display (NDI Screen).
+    NdiPlayer,
     ArtNetNode,
     Tablet,
     Computer,
@@ -55,10 +57,11 @@ pub enum DeviceKind {
 }
 
 impl DeviceKind {
-    pub const ALL: [DeviceKind; 10] = [
+    pub const ALL: [DeviceKind; 11] = [
         DeviceKind::Console,
         DeviceKind::Stagebox,
         DeviceKind::NdiSource,
+        DeviceKind::NdiPlayer,
         DeviceKind::ArtNetNode,
         DeviceKind::Tablet,
         DeviceKind::Computer,
@@ -72,6 +75,7 @@ impl DeviceKind {
             DeviceKind::Console => "Console",
             DeviceKind::Stagebox => "Stagebox",
             DeviceKind::NdiSource => "NDI source",
+            DeviceKind::NdiPlayer => "NDI player",
             DeviceKind::ArtNetNode => "Art-Net node",
             DeviceKind::Tablet => "Tablet",
             DeviceKind::Computer => "Computer",
@@ -86,7 +90,7 @@ impl DeviceKind {
         match self {
             DeviceKind::Console => "FOH",
             DeviceKind::Stagebox => "Stage",
-            DeviceKind::NdiSource => "Video",
+            DeviceKind::NdiSource | DeviceKind::NdiPlayer => "Video",
             DeviceKind::ArtNetNode => "Light",
             DeviceKind::Tablet => "FOH",
             DeviceKind::Computer => "Backup",
@@ -151,6 +155,11 @@ pub enum CheckKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
     },
+    /// NDI Screen on a computer answers and shows its source on the display.
+    NdiPlayer {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
 }
 
 fn default_min_free_gb() -> f64 {
@@ -173,6 +182,7 @@ impl CheckKind {
             CheckKind::Snmp { if_index: 0, .. } => "SNMP".into(),
             CheckKind::Snmp { if_index, .. } => format!("SNMP port {if_index}"),
             CheckKind::Agent { .. } => "Agent".into(),
+            CheckKind::NdiPlayer { .. } => "NDI player".into(),
         }
     }
     /// Seconds between two runs in monitoring.
@@ -239,6 +249,7 @@ impl CheckKind {
                 min_free_gb: 5.0,
                 port: None,
             },
+            CheckKind::NdiPlayer { port: None },
         ]
     }
     /// A short name of the kind, without its settings ("TCP port").
@@ -255,6 +266,7 @@ impl CheckKind {
             CheckKind::SacnUniverse { .. } => "sACN universe",
             CheckKind::Snmp { .. } => "SNMP switch",
             CheckKind::Agent { .. } => "Pulse Agent",
+            CheckKind::NdiPlayer { .. } => "NDI player",
         }
     }
 }

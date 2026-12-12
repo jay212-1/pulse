@@ -53,3 +53,6 @@
 - 2026-11-21: Doppelklick auf `.pulse` über die Kopie von `open_files.rs` / `open_files_macos.rs` aus Blueprint (Suite-Muster: kopieren, kein gemeinsames Crate). Das ist der zweite `unsafe`-Teil (nur macOS, objc2), neben `icmp_windows.rs`.
 - 2026-11-21: Die Anleitung ist deutsch (`docs/ANLEITUNG.md`), mit den englischen Begriffen der Oberfläche; das README ist englisch wie bei Blueprint.
 - Netzwerk-Parser werden mit einem Zufallstest (beschädigte und abgeschnittene Pakete) gegen Abstürze geprüft; der Test liegt in `pulse-net/tests/malformed.rs`.
+- 2026-12-12: NDI Screen (eigenes privates Repo `jay212-1/ndi-screen`, nicht Teil der Suite) wird aus Pulse gesteuert: Pulse liest `GET /status` auf TCP 7472 als Prüfung und schickt `POST /set` nur auf Klick im Detail-Panel. Das ist die einzige bewusste Ausnahme von „Pulse schreibt nie auf Geräte“.
+- 2026-12-12: Ein schwarzes Display (keine Quelle, kein Signal, Display fehlt) ist für die NDI-Player-Prüfung rot; Testbild, abgeschalteter Ausgang und zu wenige Bilder sind gelb.
+- 2026-12-12: Pulse und NDI Screen teilen keinen Code: das kleine JSON-Format steht doppelt (`pulse-core/src/player.rs` und `ndi-screen/src/state.rs`), mit Protokollnummer; ein Test liest die echte Antwort von NDI Screen 0.1.0.

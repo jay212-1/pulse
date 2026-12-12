@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+- NDI Screen: new preset `NDI Screen (NDI on a display)` and device kind `NDI player` for computers
+  that run NDI Screen, a tiny player without a UI that shows one NDI source full screen (its own
+  repository, `jay212-1/ndi-screen`). The new check `NDI player` asks it on TCP 7472 and turns red
+  when the display is black: no source, no signal, source not found, display not connected, NDI
+  runtime missing; yellow for the test pattern, output switched off or fewer frames than the source
+  sends.
+- The detail panel of such a device has an `NDI SCREEN` card: what is on the display, and the
+  source (from the NDI sources the player sees), the display, the fit (fit, fill, stretch), output
+  on/off and the test pattern. A choice is sent at once (`POST /set`) and the check runs again.
+  This is the one place where Pulse changes a device, and only on a click.
+- Diagnosis hints for a player that does not answer or does not see its source.
+
 ## 1.0.1
 
 - Robustness test: the Art-Net, sACN, OSC, SNMP, console and ICMP parsers take 300,000 random, cut-off and corrupted packets without a crash.

@@ -156,6 +156,7 @@ impl App {
                 self.inventory.select_only(id);
             }
         });
+        self.player_panel(ui, &d, &st);
         ui.add_space(10.0);
 
         ui.label(RichText::new("CHECKS").small().color(theme::MUTED));
