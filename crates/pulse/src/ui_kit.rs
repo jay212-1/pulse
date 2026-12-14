@@ -611,7 +611,7 @@ pub mod window {
 
         /// Call every frame (cheap: looks every 15th pass).
         pub fn track(&mut self, ctx: &egui::Context) {
-            if ctx.cumulative_pass_nr() % 15 != 0 {
+            if ctx.cumulative_pass_nr() % 15 > 0 {
                 return;
             }
             let info = ctx.input(|i| i.viewport().clone());

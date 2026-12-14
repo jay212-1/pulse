@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1
+
+- Status page in the browser on the suite's design tokens: the suite's green, yellow and red, the
+  same surfaces and text greys, headings written normally ("Problems", "Areas", "All devices"),
+  no rounded pills. The status word in the light stays in capitals.
+- `ui_kit.rs` updated to the shared copy (one equivalent line, for older Rust versions in Lantern).
+
 ## 1.2.0
 
 - Calmer window on the Showtime Suite's shared design tokens (`ui_kit.rs`, the same file in every suite

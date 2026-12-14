@@ -7,9 +7,9 @@
 <title>Pulse</title>
 <style>
   :root {
-    --bg: #0c0e11; --panel: #111318; --card: #171a20; --line: #262a33;
-    --text: #e6e8ec; --muted: #8b919c;
-    --ok: #22c55e; --warn: #facc15; --down: #ef4444; --unknown: #8b919c;
+    --bg: #0f1114; --panel: #15181c; --card: #1c1f25; --line: #2d323a;
+    --text: #eceef1; --muted: #a6acb6;
+    --ok: #3fb950; --warn: #e3b341; --down: #f0524f; --unknown: #a6acb6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -18,13 +18,13 @@
   header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
     color: var(--muted); font-size: 13px; margin-bottom: 12px; }
   header b { color: var(--text); font-size: 15px; }
-  .light { display: flex; gap: 18px; align-items: center; padding: 18px 20px; border-radius: 16px;
+  .light { display: flex; gap: 18px; align-items: center; padding: 18px 20px; border-radius: 6px;
     border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 12%, var(--panel)); }
   .light svg { width: 72px; height: 72px; flex: none; }
   .word { font-size: 40px; font-weight: 700; color: var(--c); line-height: 1.1; }
   .why { font-size: 17px; margin-top: 4px; }
-  h2 { font-size: 12px; letter-spacing: .08em; color: var(--muted); margin: 22px 0 8px; font-weight: 600; }
-  .row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px;
+  h2 { font-size: 14px; color: var(--muted); margin: 22px 0 8px; font-weight: 600; }
+  .row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px;
     background: var(--card); border: 1px solid var(--line); margin-bottom: 6px; }
   .row svg { width: 20px; height: 20px; flex: none; margin-top: 2px; }
   .row .n { font-weight: 600; }
@@ -32,10 +32,10 @@
   .row .s { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
   .acked { opacity: .6; }
   .areas { display: flex; flex-wrap: wrap; gap: 8px; }
-  .area { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 999px;
+  .area { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 4px;
     background: var(--card); border: 1px solid var(--line); font-size: 14px; }
   .area svg { width: 14px; height: 14px; }
-  .lost { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  .lost { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 6px;
     border: 1px solid var(--down); color: var(--down); }
   .lost.on { display: block; }
   footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
@@ -56,11 +56,11 @@
     <div><div class="word" id="word">Waiting</div><div class="why" id="why">Waiting for the first results.</div></div>
   </section>
   <div class="lost" id="lost">No connection to Pulse. The status shown is old.</div>
-  <h2 id="problems-h" hidden>PROBLEMS</h2>
+  <h2 id="problems-h" hidden>Problems</h2>
   <div id="problems"></div>
-  <h2>AREAS</h2>
+  <h2>Areas</h2>
   <div class="areas" id="areas"></div>
-  <h2>ALL DEVICES</h2>
+  <h2>All devices</h2>
   <div id="devices"></div>
   <footer>Pulse status page · read-only · updates every 2 seconds</footer>
 </main>
