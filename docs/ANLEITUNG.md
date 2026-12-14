@@ -80,7 +80,7 @@ Jede Prüfung lässt sich im Inventar anpassen (Port, Universum, Grenzwerte), da
 ### Soundcraft Si Impact
 
 Pulse prüft, ob das Pult im Netz antwortet und der Control-Port (TCP 3804) offen ist. Mehr fragt
-Pulse beim Si nicht ab. Wenn das Pult rot bleibt: unter `DIAGNOSE` den Port-Test auf 3804 laufen
+Pulse beim Si nicht ab. Wenn das Pult rot bleibt: unter `Diagnose` den Port-Test auf 3804 laufen
 lassen, und am Pult prüfen, ob die Netzwerk-Fernsteuerung an ist.
 
 ### grandMA3
@@ -143,9 +143,9 @@ wenn das Display schwarz bleibt: keine Quelle gewählt, kein Signal, Quelle nich
 nicht angeschlossen oder NDI-Runtime fehlt. Gelb: Testbild an, Ausgang aus, oder weniger Bilder als
 die Quelle sendet. Von Hand prüfen: `http://<adresse>:7472/status` im Browser.
 
-## 5. Vor der Show: CHECK
+## 5. Vor der Show: Check
 
-Oben links stehen die drei Modi. `CHECK` ist zum Einrichten und Prüfen.
+Oben links stehen die drei Modi. `Check` ist zum Einrichten und Prüfen.
 
 - `Monitor`: die große Ampel mit Begründung, darunter jede Prüfung als Kachel. Sortieren nach
   Bereich, Problemen oder Name. Klick auf eine Kachel öffnet die Details.
@@ -159,9 +159,9 @@ Oben links stehen die drei Modi. `CHECK` ist zum Einrichten und Prüfen.
 für die Ampel, bis das Gerät wieder in Ordnung war. So bleibt die Ampel aussagekräftig, wenn ein
 bekanntes Problem nicht behoben werden kann.
 
-## 6. Während der Show: SHOW
+## 6. Während der Show: Show
 
-`SHOW` ist ruhig: nur die Ampel und, wenn etwas ist, die Probleme groß. Keine Dialoge. Probleme,
+`Show` ist ruhig: nur die Ampel und, wenn etwas ist, die Probleme groß. Keine Dialoge. Probleme,
 die noch nicht quittiert sind, blinken langsam. `Sound on new problems` spielt zusätzlich einen Ton. `Light window` öffnet
 die Ampel als eigenes kleines Fenster, z. B. für einen zweiten Bildschirm.
 
@@ -176,9 +176,9 @@ Pulse wartet ein paar Prüfungen ab, bevor es die Farbe wechselt, damit ein einz
 Paket nicht gleich Alarm macht. Ein Gerät, das ständig zwischen gut und schlecht wechselt, wird
 als `flapping` gemeldet.
 
-## 7. Wenn etwas nicht stimmt: DIAGNOSE
+## 7. Wenn etwas nicht stimmt: Diagnose
 
-`DIAGNOSE` zeigt ein Gerät genau: Graphen für Antwortzeit und Verluste, die Rohdaten der letzten
+`Diagnose` zeigt ein Gerät genau: Graphen für Antwortzeit und Verluste, die Rohdaten der letzten
 Prüfungen und Hinweise in einfachen Worten (z. B. „antwortet auf Ping, aber der Port ist zu“).
 Dazu ein Port-Test und Traceroute.
 

@@ -4,7 +4,7 @@
 
 use crate::app::{ago, clock, now_ms, App, Sort};
 use crate::theme;
-use egui::{pos2, vec2, Color32, CornerRadius, Rect, RichText, Sense, Stroke};
+use egui::{pos2, vec2, CornerRadius, Rect, RichText, Sense, Stroke};
 use pulse_core::model::{Criticality, Id};
 use pulse_core::status::{Ms, Overview};
 use pulse_core::{Metric, Status};
@@ -108,18 +108,22 @@ impl App {
                 if empty {
                     ui.label(
                         RichText::new("No devices yet.")
-                            .size(16.0)
+                            .size(crate::ui_kit::ts::TITLE)
                             .color(theme::MUTED),
                     );
                     if ui.button("Add devices in the inventory").clicked() {
                         self.page = crate::app::Page::Inventory;
                     }
                 } else if f.problems_only {
-                    ui.label(RichText::new("No problems.").size(16.0).color(theme::OK));
+                    ui.label(
+                        RichText::new("No problems.")
+                            .size(crate::ui_kit::ts::TITLE)
+                            .color(theme::OK),
+                    );
                 } else {
                     ui.label(
                         RichText::new("Nothing matches the filter.")
-                            .size(16.0)
+                            .size(crate::ui_kit::ts::TITLE)
                             .color(theme::MUTED),
                     );
                 }
@@ -143,13 +147,11 @@ impl App {
                             let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                             theme::status_symbol(ui.painter(), r, *light);
                             ui.label(
-                                RichText::new(area.to_uppercase())
-                                    .strong()
-                                    .color(theme::TEXT),
+                                RichText::new(area.as_str()).color(crate::ui_kit::c::TEXT_STRONG),
                             );
                             ui.label(
                                 RichText::new(light.label())
-                                    .small()
+                                    .size(crate::ui_kit::ts::META)
                                     .color(theme::status_color(*light)),
                             );
                         });
@@ -192,9 +194,9 @@ impl App {
     fn light_header(&mut self, ui: &mut egui::Ui, o: &Overview, now: Ms) {
         let color = theme::status_color(o.light);
         let frame = egui::Frame::new()
-            .fill(color.gamma_multiply(0.10))
-            .stroke(Stroke::new(1.5, color.gamma_multiply(0.8)))
-            .corner_radius(CornerRadius::same(12))
+            .fill(crate::ui_kit::c::dim(color))
+            .stroke(Stroke::new(2.0, color.gamma_multiply(0.8)))
+            .corner_radius(CornerRadius::same(crate::ui_kit::r::M))
             .inner_margin(egui::Margin::symmetric(18, 14));
         let headline = o.reasons.first().map(|r| r.text(&clock(r.since)));
         frame.show(ui, |ui| {
@@ -219,14 +221,18 @@ impl App {
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new(theme::light_word(o.light))
+                        RichText::new(theme::light_title(o.light))
                             .size(30.0)
                             .strong()
                             .color(color),
                     );
                     match &headline {
                         Some(h) => {
-                            ui.label(RichText::new(h).size(16.0).color(theme::TEXT));
+                            ui.label(
+                                RichText::new(h)
+                                    .size(crate::ui_kit::ts::TITLE)
+                                    .color(crate::ui_kit::c::TEXT_STRONG),
+                            );
                         }
                         None if o.light == Status::Unknown => {
                             ui.label(
@@ -250,14 +256,14 @@ impl App {
                     for r in o.reasons.iter().skip(1).take(3) {
                         ui.label(
                             RichText::new(r.text(&clock(r.since)))
-                                .size(13.0)
+                                .size(12.0)
                                 .color(theme::MUTED),
                         );
                     }
                     if more > 3 {
                         ui.label(
                             RichText::new(format!("and {} more", more - 3))
-                                .size(13.0)
+                                .size(12.0)
                                 .color(theme::MUTED),
                         );
                     }
@@ -268,7 +274,7 @@ impl App {
                                 "Acknowledged (not counted): {}",
                                 names.join(", ")
                             ))
-                            .size(12.5)
+                            .size(12.0)
                             .color(theme::MUTED),
                         );
                     }
@@ -289,7 +295,7 @@ impl App {
                                 theme::status_symbol(ui.painter(), r, s);
                                 ui.label(
                                     RichText::new(format!("{n} {}", s.label()))
-                                        .size(12.5)
+                                        .size(12.0)
                                         .color(theme::MUTED),
                                 );
                             });
@@ -370,7 +376,7 @@ fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::R
     let p = ui.painter();
     let color = theme::status_color(t.status);
     let fill = if r.hovered() {
-        Color32::from_rgb(30, 34, 43)
+        theme::HOVER
     } else {
         theme::CARD
     };
@@ -383,18 +389,18 @@ fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::R
     };
     p.rect(
         rect,
-        CornerRadius::same(10),
+        CornerRadius::same(crate::ui_kit::r::M),
         fill,
         stroke,
         egui::StrokeKind::Inside,
     );
     // Status bar on the left (dimmed when acknowledged).
-    let bar = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(5.0, rect.height() - 2.0));
+    let bar = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(3.0, rect.height() - 2.0));
     p.rect_filled(
         bar,
         CornerRadius {
-            nw: 9,
-            sw: 9,
+            nw: 3,
+            sw: 3,
             ne: 0,
             se: 0,
         },
@@ -428,9 +434,9 @@ fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::R
     };
     p.galley(pos2(x + 24.0, rect.top() + 11.0), name_galley, theme::TEXT);
     let tag = match (t.acked, t.criticality) {
-        (true, _) => Some(("ACK", theme::MUTED)),
-        (false, Criticality::Critical) => Some(("CRIT", Color32::from_rgb(200, 205, 215))),
-        (false, Criticality::Optional) => Some(("OPT", theme::MUTED)),
+        (true, _) => Some(("Acknowledged", theme::MUTED)),
+        (false, Criticality::Critical) => Some(("Critical", theme::TEXT)),
+        (false, Criticality::Optional) => Some(("Optional", theme::MUTED)),
         _ => None,
     };
     if let Some((tag, c)) = tag {
@@ -438,7 +444,7 @@ fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::R
             pos2(rect.right() - 10.0, rect.top() + 12.0),
             egui::Align2::RIGHT_TOP,
             tag,
-            egui::FontId::proportional(10.5),
+            egui::FontId::proportional(12.0),
             c,
         );
     }
@@ -460,7 +466,7 @@ fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::R
         _ => (t.cause.clone(), color),
     };
     let mut job =
-        egui::text::LayoutJob::simple_singleline(left, egui::FontId::proportional(13.0), lc);
+        egui::text::LayoutJob::simple_singleline(left, egui::FontId::proportional(14.0), lc);
     job.wrap = egui::text::TextWrapping::truncate_at_width(w - 16.0 - 90.0);
     let g = p.layout_job(job);
     p.galley(pos2(x, rect.bottom() - 26.0), g, lc);
@@ -475,7 +481,7 @@ fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::R
         pos2(rect.right() - 10.0, rect.bottom() - 18.0),
         egui::Align2::RIGHT_CENTER,
         right,
-        egui::FontId::proportional(11.5),
+        egui::FontId::proportional(12.0),
         theme::MUTED,
     );
     r.on_hover_cursor(egui::CursorIcon::PointingHand)

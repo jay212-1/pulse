@@ -133,12 +133,12 @@ impl App {
             .map(|(_, e)| e.clone());
 
         ui.add_space(10.0);
-        ui.label(RichText::new("NDI SCREEN").small().color(theme::MUTED));
+        ui.label(RichText::new("NDI Screen").small().color(theme::MUTED));
         let mut change: Option<Change> = None;
         egui::Frame::new()
             .fill(theme::CARD)
             .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .corner_radius(8)
+            .corner_radius(crate::ui_kit::r::M)
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());

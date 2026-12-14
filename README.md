@@ -18,9 +18,9 @@ How to use it: [Anleitung](docs/ANLEITUNG.md) (German).
   source, display and fit are chosen in its detail card.
 - **One light:** green, yellow, red, with the reason in plain words, per area and overall.
   Hysteresis and flapping detection keep it calm; known problems can be acknowledged.
-- **Three modes:** CHECK to set up (monitor, pre-show check, inventory, discovery, event log),
-  SHOW for the show (calm, only problems large, optional sound, a separate light window) and
-  DIAGNOSE for one device (graphs, raw data, hints, port test, traceroute).
+- **Three modes:** Check to set up (monitor, pre-show check, inventory, discovery, event log),
+  Show for the show (calm, only problems large, optional sound, a separate light window) and
+  Diagnose for one device (graphs, raw data, hints, port test, traceroute).
 - **Pre-show check:** every check once, sign-off with your name, report as HTML and CSV.
 - **Discovery:** finds consoles, Art-Net nodes, Dante and NDI devices and, after you confirm, the
   rest of the subnet with a ping sweep.

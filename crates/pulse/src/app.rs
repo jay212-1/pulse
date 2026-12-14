@@ -44,9 +44,9 @@ impl Mode {
     pub const ALL: [Mode; 3] = [Mode::Check, Mode::Show, Mode::Diagnose];
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Check => "CHECK",
-            Mode::Show => "SHOW",
-            Mode::Diagnose => "DIAGNOSE",
+            Mode::Check => "Check",
+            Mode::Show => "Show",
+            Mode::Diagnose => "Diagnose",
         }
     }
     pub fn hint(self) -> &'static str {
@@ -625,11 +625,11 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Pulse").strong().color(theme::BRAND).size(16.0));
+            ui.label(RichText::new("Pulse").color(theme::BRAND).size(crate::ui_kit::ts::TITLE));
             ui.separator();
             ui.menu_button("File", |ui| self.file_menu(ui));
             let Some(doc) = &self.doc else { return };
-            ui.label(RichText::new(doc.title()).strong().size(15.0));
+            ui.label(RichText::new(doc.title()).color(crate::ui_kit::c::TEXT_STRONG));
             if doc.path.is_none() {
                 ui.label(RichText::new("not saved").small().color(theme::MUTED));
             }
@@ -756,7 +756,7 @@ impl App {
             ui.add_space(8.0);
             ui.label(RichText::new(t).small().color(theme::MUTED));
         };
-        section(ui, "SHOW");
+        section(ui, "Show");
         if nav_item(ui, self.page == Page::Monitor, Some(light), "Monitor") {
             self.page = Page::Monitor;
             self.tiles.area = None;
@@ -799,7 +799,7 @@ impl App {
             self.page = Page::Log;
         }
         if !areas.is_empty() {
-            section(ui, "AREAS");
+            section(ui, "Areas");
             for (area, l) in areas {
                 let on =
                     self.page == Page::Monitor && self.tiles.area.as_deref() == Some(area.as_str());
@@ -921,9 +921,9 @@ fn nav_item(ui: &mut egui::Ui, on: bool, status: Option<Status>, label: &str) ->
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &text));
     let p = ui.painter();
     if on {
-        p.rect_filled(rect, 6.0, theme::ACCENT.gamma_multiply(0.25));
+        p.rect_filled(rect, crate::ui_kit::r::M, crate::ui_kit::c::SELECT);
     } else if r.hovered() {
-        p.rect_filled(rect, 6.0, egui::Color32::from_rgb(30, 34, 42));
+        p.rect_filled(rect, crate::ui_kit::r::M, theme::HOVER);
     }
     let mut x = rect.left() + 8.0;
     if let Some(s) = status {
@@ -940,9 +940,9 @@ fn nav_item(ui: &mut egui::Ui, on: bool, status: Option<Status>, label: &str) ->
         label,
         egui::FontId::proportional(14.0),
         if on {
-            theme::TEXT
+            crate::ui_kit::c::TEXT_STRONG
         } else {
-            egui::Color32::from_rgb(200, 204, 212)
+            theme::TEXT
         },
     );
     r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()

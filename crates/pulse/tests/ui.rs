@@ -413,7 +413,7 @@ fn show_mode_is_calm_and_the_light_window_opens() {
     wait(&mut h, "the IEM rack down", 15, |a| {
         device_status(a, "IEM rack") == Status::Down
     });
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "SHOW")
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Show")
         .click();
     settle(&mut h);
     assert_eq!(h.state().mode, pulse::Mode::Show);
@@ -433,7 +433,7 @@ fn show_mode_is_calm_and_the_light_window_opens() {
     h.state_mut().show.light_window = false;
     settle(&mut h);
     assert!(h.query_by_label("Light window: Warning").is_none());
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "CHECK")
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Check")
         .click();
     settle(&mut h);
     h.get_by_label("Inventory  (14)");
@@ -447,7 +447,7 @@ fn diagnose_shows_graphs_hints_and_tests_a_port() {
     wait(&mut h, "the IEM rack down", 15, |a| {
         device_status(a, "IEM rack") == Status::Down
     });
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "DIAGNOSE")
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Diagnose")
         .click();
     settle(&mut h);
     // Problems first: the IEM rack (TEST-NET, outside this computer's networks).
@@ -697,7 +697,7 @@ fn an_ndi_screen_shows_what_it_plays_and_takes_a_new_source() {
         })
     });
     assert_eq!(device_status(h.state(), "Beamer PC"), Status::Ok);
-    h.get_by_label("NDI SCREEN");
+    h.get_by_label("NDI Screen");
     shot(&mut h, "ndi-screen");
     // In the NDI Screen card and in the check's card.
     assert_eq!(
@@ -724,4 +724,99 @@ fn an_ndi_screen_shows_what_it_plays_and_takes_a_new_source() {
         got.lock().unwrap().len() == 2
     });
     assert_eq!(got.lock().unwrap()[1], r#"{"test":true}"#);
+}
+
+/// What the screen reader sees: text, its rectangle in points, whether it is a label.
+fn drawn(h: &Harness<'static, App>, scale: f32) -> Vec<(String, egui::Rect, bool)> {
+    use egui_kittest::kittest::NodeT;
+    let mut out = Vec::new();
+    for node in h.root().children_recursive() {
+        let n = node.accesskit_node();
+        let Some(b) = n.bounding_box() else { continue };
+        let text = n
+            .label()
+            .or_else(|| n.value())
+            .unwrap_or_default()
+            .to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32 / scale, b.y0 as f32 / scale),
+            egui::pos2(b.x1 as f32 / scale, b.y1 as f32 / scale),
+        );
+        out.push((text, rect, format!("{:?}", n.role()) == "Label"));
+    }
+    out
+}
+
+/// Every page of the demo at the minimum size, 1280×720, 1920×1080 and 2560×1440, each at 100,
+/// 150 and 200 % display scaling: nothing cut off at the sides, no texts on each other.
+#[test]
+fn every_size_and_scaling_fits() {
+    config();
+    let mut problems = Vec::new();
+    for (w, h) in [
+        (pulse::MIN_SIZE[0], pulse::MIN_SIZE[1]),
+        (1280.0, 720.0),
+        (1920.0, 1080.0),
+        (2560.0, 1440.0),
+    ] {
+        for scale in [1.0f32, 1.5, 2.0] {
+            let size = [
+                (w / scale).max(pulse::MIN_SIZE[0]),
+                (h / scale).max(pulse::MIN_SIZE[1]),
+            ];
+            let mut app = App::new(&egui::Context::default(), None);
+            app.dialogs = false;
+            app.lan = false;
+            app.demo_events = false;
+            app.start.location = tempfile::tempdir().unwrap().keep();
+            let mut b = Harness::builder()
+                .with_size(egui::vec2(size[0], size[1]))
+                .with_pixels_per_point(scale);
+            if std::env::var_os("PULSE_SHOTS").is_some() {
+                b = b.wgpu();
+            }
+            let mut harness = b.build_ui_state(
+                |ui, app: &mut App| {
+                    app.logic(ui.ctx());
+                    app.ui_root(ui);
+                },
+                app,
+            );
+            settle(&mut harness);
+            let window = harness.ctx.content_rect();
+            let name = format!("size-{}x{}@{scale}", size[0] as u32, size[1] as u32);
+            let mut check = |h: &mut Harness<'static, App>, page: &str| {
+                let items = drawn(h, scale);
+                assert!(items.len() > 5, "{page}: only {} texts seen", items.len());
+                for p in pulse::ui_kit::layout_problems(window, &items) {
+                    problems.push(format!("{name} {page}: {p}"));
+                }
+                shot(h, &format!("{name}-{page}"));
+            };
+            check(&mut harness, "start");
+            harness.get_by_label("Try the demo").click();
+            settle(&mut harness);
+            wait(&mut harness, "the IEM rack down", 15, |a| {
+                device_status(a, "IEM rack") == Status::Down
+            });
+            check(&mut harness, "monitor");
+            for page in [Page::Inventory, Page::PreShow, Page::Discovery, Page::Log] {
+                harness.state_mut().page = page;
+                settle(&mut harness);
+                check(&mut harness, &format!("{page:?}").to_lowercase());
+            }
+            for (mode, label) in [
+                (pulse::Mode::Show, "show"),
+                (pulse::Mode::Diagnose, "diagnose"),
+            ] {
+                harness.state_mut().mode = mode;
+                settle(&mut harness);
+                check(&mut harness, label);
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

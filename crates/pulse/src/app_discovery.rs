@@ -162,7 +162,7 @@ impl App {
         egui::Frame::new()
             .fill(theme::CARD)
             .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .corner_radius(8)
+            .corner_radius(crate::ui_kit::r::M)
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -220,7 +220,7 @@ impl App {
                     egui::Frame::new()
                         .fill(theme::WARN.gamma_multiply(0.10))
                         .stroke(egui::Stroke::new(1.0, theme::WARN.gamma_multiply(0.7)))
-                        .corner_radius(6)
+                        .corner_radius(crate::ui_kit::r::M)
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.label(format!(

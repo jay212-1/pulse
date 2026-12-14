@@ -95,7 +95,7 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                egui::ScrollArea::both()
+                egui::ScrollArea::vertical()
                     .id_salt("inventory_list")
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.inventory_list(ui, &profile, &statuses));
@@ -173,7 +173,7 @@ impl App {
             egui::Frame::new()
                 .fill(theme::ERROR.gamma_multiply(0.12))
                 .stroke(egui::Stroke::new(1.0, theme::ERROR))
-                .corner_radius(8)
+                .corner_radius(crate::ui_kit::r::M)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -214,23 +214,40 @@ impl App {
         }
         let mut click: Option<(Id, bool)> = None;
         let mut toggle: Option<Id> = None;
+        // Narrow: kind and area only in the editor; the checks always take what is left, cut with "…".
+        let width = ui.available_width();
+        let wide = width >= 620.0;
+        let narrow = width < 470.0;
         egui::Grid::new("inventory_grid")
             .striped(true)
-            .num_columns(9)
-            .spacing([14.0, 6.0])
+            .num_columns(if wide {
+                9
+            } else if narrow {
+                5
+            } else {
+                7
+            })
+            .spacing([12.0, 6.0])
             .show(ui, |ui| {
-                for h in [
-                    "",
-                    "",
-                    "Name",
-                    "Kind",
-                    "Area",
-                    "Address",
-                    "Criticality",
-                    "Checks",
-                    "On",
-                ] {
-                    ui.label(RichText::new(h).small().color(theme::MUTED));
+                let heads: &[&str] = if wide {
+                    &[
+                        "",
+                        "",
+                        "Name",
+                        "Kind",
+                        "Area",
+                        "Address",
+                        "Criticality",
+                        "On",
+                        "Checks",
+                    ]
+                } else if narrow {
+                    &["", "", "Name", "Address", "Checks"]
+                } else {
+                    &["", "", "Name", "Address", "Criticality", "On", "Checks"]
+                };
+                for h in heads {
+                    ui.label(RichText::new(*h).small().color(theme::MUTED));
                 }
                 ui.end_row();
                 for d in &profile.devices {
@@ -260,18 +277,24 @@ impl App {
                         let add = ui.input(|i| i.modifiers.command || i.modifiers.shift);
                         click = Some((d.id, add));
                     }
-                    ui.label(d.kind.label());
-                    ui.label(&d.area);
+                    if wide {
+                        ui.label(d.kind.label());
+                        ui.add(egui::Label::new(&d.area).truncate());
+                    }
                     ui.label(RichText::new(&d.address).monospace());
-                    ui.label(d.criticality.label());
+                    if !narrow {
+                        ui.label(d.criticality.label());
+                    }
                     let checks: Vec<String> = d
                         .checks
                         .iter()
                         .filter(|c| c.enabled)
                         .map(|c| c.kind.label())
                         .collect();
-                    ui.label(RichText::new(checks.join(", ")).small());
-                    ui.label(if d.enabled { "yes" } else { "no" });
+                    if !narrow {
+                        ui.label(if d.enabled { "yes" } else { "no" });
+                    }
+                    ui.add(egui::Label::new(RichText::new(checks.join(", ")).small()).truncate());
                     ui.end_row();
                 }
             });
@@ -323,7 +346,7 @@ impl App {
 
     fn check_list(&mut self, ui: &mut egui::Ui, id: Id, profile: &Profile) {
         let Some(d) = profile.device(id) else { return };
-        ui.label(RichText::new("CHECKS").small().color(theme::MUTED));
+        ui.label(RichText::new("Checks").small().color(theme::MUTED));
         let nics = self.nics();
         let mut remove = None;
         for c in &d.checks {
@@ -368,7 +391,7 @@ impl App {
     fn bulk_form(&mut self, ui: &mut egui::Ui, sel: &[Id], profile: &Profile) {
         ui.label(
             RichText::new(format!("{} devices selected", sel.len()))
-                .size(17.0)
+                .size(crate::ui_kit::ts::TITLE)
                 .strong(),
         );
         ui.label(RichText::new("Changes apply to all of them.").color(theme::MUTED));
@@ -452,7 +475,7 @@ impl App {
 fn device_form(ui: &mut egui::Ui, d: &mut Device, profile: &Profile, nics: &[Nic]) {
     ui.label(
         RichText::new(if d.name.is_empty() { "Device" } else { &d.name })
-            .size(17.0)
+            .size(crate::ui_kit::ts::TITLE)
             .strong(),
     );
     ui.add_space(6.0);
@@ -592,7 +615,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
     egui::Frame::new()
         .fill(theme::CARD)
         .stroke(egui::Stroke::new(1.0, theme::LINE))
-        .corner_radius(8)
+        .corner_radius(crate::ui_kit::r::M)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

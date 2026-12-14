@@ -56,3 +56,5 @@
 - 2026-12-12: NDI Screen (eigenes privates Repo `jay212-1/ndi-screen`, nicht Teil der Suite) wird aus Pulse gesteuert: Pulse liest `GET /status` auf TCP 7472 als Prüfung und schickt `POST /set` nur auf Klick im Detail-Panel. Das ist die einzige bewusste Ausnahme von „Pulse schreibt nie auf Geräte“.
 - 2026-12-12: Ein schwarzes Display (keine Quelle, kein Signal, Display fehlt) ist für die NDI-Player-Prüfung rot; Testbild, abgeschalteter Ausgang und zu wenige Bilder sind gelb.
 - 2026-12-12: Pulse und NDI Screen teilen keinen Code: das kleine JSON-Format steht doppelt (`pulse-core/src/player.rs` und `ndi-screen/src/state.rs`), mit Protokollnummer; ein Test liest die echte Antwort von NDI Screen 0.1.0.
+- 2026-12-14: Pulse nutzt das gemeinsame Design-System der Suite (`ui_kit.rs`, identische Kopie in jeder App, `theme.rs` behält nur Pulse-Eigenes); die große Ampel-Schrift im Show-Modus bleibt in Großbuchstaben (Fernlesbarkeit), sonst keine Versal-Labels.
+- 2026-12-14: Die Inventar-Tabelle blendet bei schmalem Fenster Spalten aus (Art/Bereich, dann Kritikalität/An), statt seitlich zu scrollen; alles steht weiter im Editor.

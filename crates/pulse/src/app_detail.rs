@@ -33,7 +33,11 @@ impl App {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
             theme::status_symbol(ui.painter(), r, st.status);
-            ui.label(RichText::new(&d.name).size(19.0).strong());
+            ui.label(
+                RichText::new(&d.name)
+                    .size(crate::ui_kit::ts::HEADING)
+                    .color(crate::ui_kit::c::TEXT_STRONG),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Close").clicked() {
                     self.selected = None;
@@ -61,7 +65,7 @@ impl App {
         egui::Frame::new()
             .fill(color.gamma_multiply(0.10))
             .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7)))
-            .corner_radius(8)
+            .corner_radius(crate::ui_kit::r::M)
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -159,7 +163,7 @@ impl App {
         self.player_panel(ui, &d, &st);
         ui.add_space(10.0);
 
-        ui.label(RichText::new("CHECKS").small().color(theme::MUTED));
+        ui.label(RichText::new("Checks").small().color(theme::MUTED));
         for c in d.checks.iter() {
             check_card(ui, c, st.checks.get(&c.id), now);
         }
@@ -169,7 +173,7 @@ impl App {
 
         if !events.is_empty() {
             ui.add_space(10.0);
-            ui.label(RichText::new("LATEST EVENTS").small().color(theme::MUTED));
+            ui.label(RichText::new("Latest events").small().color(theme::MUTED));
             for e in &events {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
@@ -191,7 +195,7 @@ impl App {
         }
         if !d.notes.is_empty() {
             ui.add_space(10.0);
-            ui.label(RichText::new("NOTES").small().color(theme::MUTED));
+            ui.label(RichText::new("Notes").small().color(theme::MUTED));
             ui.label(&d.notes);
         }
     }
@@ -207,7 +211,7 @@ fn check_card(ui: &mut egui::Ui, c: &Check, st: Option<&CheckState>, now: u64) {
     egui::Frame::new()
         .fill(theme::CARD)
         .stroke(egui::Stroke::new(1.0, theme::LINE))
-        .corner_radius(8)
+        .corner_radius(crate::ui_kit::r::M)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

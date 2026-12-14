@@ -5,7 +5,7 @@
 
 use crate::app::{ago, now_ms, App};
 use crate::theme;
-use egui::{pos2, vec2, Color32, RichText, Sense, Stroke};
+use egui::{pos2, vec2, RichText, Sense, Stroke};
 use pulse_core::discovery::Net;
 use pulse_core::history::Series;
 use pulse_core::model::{Check, CheckKind, Device};
@@ -129,7 +129,7 @@ pub fn graph(
         rect.left_top() + vec2(8.0, 3.0),
         egui::Align2::LEFT_TOP,
         format!("{} · max {}", m.label(), m.format(top)),
-        egui::FontId::proportional(11.0),
+        egui::FontId::proportional(12.0),
         theme::MUTED,
     );
     if let Some(l) = &last {
@@ -137,7 +137,7 @@ pub fn graph(
             rect.right_top() + vec2(-8.0, 3.0),
             egui::Align2::RIGHT_TOP,
             format!("now {l}"),
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(12.0),
             theme::TEXT,
         );
     }
@@ -152,7 +152,7 @@ pub fn graph(
                 format!("-{} min", span / 60)
             }
         },
-        egui::FontId::proportional(10.0),
+        egui::FontId::proportional(12.0),
         theme::MUTED,
     );
     if let Some((l, upper)) = limit {
@@ -172,7 +172,7 @@ pub fn graph(
                 if upper { "limit" } else { "minimum" },
                 m.format(l)
             ),
-            egui::FontId::proportional(10.0),
+            egui::FontId::proportional(12.0),
             theme::WARN,
         );
     }
@@ -241,7 +241,7 @@ impl App {
                 ..Default::default()
             }))
             .show(ui, |ui| {
-                ui.label(RichText::new("DEVICES").small().color(theme::MUTED));
+                ui.label(RichText::new("Devices").small().color(theme::MUTED));
                 egui::ScrollArea::vertical()
                     .id_salt("diagnose_devices")
                     .auto_shrink([false, false])
@@ -307,7 +307,11 @@ impl App {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
             theme::status_symbol(ui.painter(), r, st.status);
-            ui.label(RichText::new(&d.name).size(20.0).strong());
+            ui.label(
+                RichText::new(&d.name)
+                    .size(crate::ui_kit::ts::HEADING)
+                    .color(crate::ui_kit::c::TEXT_STRONG),
+            );
             ui.label(RichText::new(st.status.label()).strong().color(color));
             if !st.cause.is_empty() {
                 ui.label(RichText::new(&st.cause).color(color));
@@ -356,11 +360,11 @@ impl App {
             egui::Frame::new()
                 .fill(theme::ACCENT.gamma_multiply(0.08))
                 .stroke(Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.5)))
-                .corner_radius(8)
+                .corner_radius(crate::ui_kit::r::M)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("WHAT TO LOOK AT").small().color(theme::MUTED));
+                    ui.label(RichText::new("What to look at").small().color(theme::MUTED));
                     for h in &hints {
                         ui.label(format!("\u{2022} {h}"));
                     }
@@ -374,7 +378,7 @@ impl App {
             egui::Frame::new()
                 .fill(theme::PANEL)
                 .stroke(Stroke::new(1.0, theme::LINE))
-                .corner_radius(8)
+                .corner_radius(crate::ui_kit::r::M)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -425,7 +429,7 @@ impl App {
 
         // Tools.
         ui.add_space(6.0);
-        ui.label(RichText::new("TOOLS").small().color(theme::MUTED));
+        ui.label(RichText::new("Tools").small().color(theme::MUTED));
         let host = d.address.trim().to_string();
         let usable = pulse_net::tools::valid_host(&host);
         ui.horizontal(|ui| {
@@ -486,8 +490,8 @@ impl App {
             if *tid == d.id {
                 let text = t.text();
                 egui::Frame::new()
-                    .fill(Color32::from_rgb(12, 14, 18))
-                    .corner_radius(6)
+                    .fill(crate::ui_kit::c::BG0)
+                    .corner_radius(crate::ui_kit::r::M)
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());

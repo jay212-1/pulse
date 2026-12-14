@@ -164,7 +164,7 @@ impl App {
         egui::Frame::new()
             .fill(color.gamma_multiply(0.10))
             .stroke(Stroke::new(2.0, color.gamma_multiply(0.85)))
-            .corner_radius(14)
+            .corner_radius(crate::ui_kit::r::M)
             .inner_margin(egui::Margin::symmetric(22, 16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -258,7 +258,7 @@ impl App {
         ui.add_space(16.0);
 
         // Everything else, quietly.
-        ui.label(RichText::new("AREAS").small().color(theme::MUTED));
+        ui.label(RichText::new("Areas").small().color(theme::MUTED));
         for a in &o.areas {
             let in_area: Vec<_> = tiles
                 .iter()
@@ -332,7 +332,7 @@ fn show_tile(
         } else {
             &t.cause
         },
-        egui::FontId::proportional(14.5),
+        egui::FontId::proportional(14.0),
         color,
     );
     p.text(
@@ -344,7 +344,7 @@ fn show_tile(
             clock(t.since),
             if t.acked { " · acknowledged" } else { "" }
         ),
-        egui::FontId::proportional(12.5),
+        egui::FontId::proportional(12.0),
         theme::MUTED,
     );
     let _ = now;

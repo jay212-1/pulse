@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0
+
+- Calmer window on the Showtime Suite's shared design tokens (`ui_kit.rs`, the same file in every suite
+  app): one set of surfaces, text greys and status colours with WCAG AA contrast, 4/8 px spacing, five
+  text sizes, small radii, one flat shadow. Nothing under 12 px any more.
+- No spaced capitals: modes are `Check`, `Show`, `Diagnose`; sidebar groups, area headings and the
+  monitor's light ("Warning") are written normally. Device tags read `Critical`, `Optional`,
+  `Acknowledged` instead of CRIT/OPT/ACK. The show views keep their large capital light word.
+- Device tiles: thinner status edge, smaller radius, the selection blue of the suite.
+- Inventory fits narrow windows: the checks column takes the space that is left and ends in "…";
+  below about 620 px kind and area, below 470 px also criticality and on/off are left to the editor.
+  No sideways scrolling any more.
+- The window opens where it was closed, at its last size (not on a monitor that is gone).
+- With the keyboard (Tab) the focused control gets a visible ring; animations follow the system's
+  "reduce motion".
+- New UI test: every page at the minimum size, 1280×720, 1920×1080 and 2560×1440, each at 100, 150 and
+  200 % scaling – nothing cut off at the sides, no texts on each other.
+
 ## 1.1.0
 
 - NDI Screen: new preset `NDI Screen (NDI on a display)` and device kind `NDI player` for computers
