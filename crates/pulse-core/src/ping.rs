@@ -122,6 +122,7 @@ pub fn evaluate(
         metrics,
         message,
         via: via.to_string(),
+        notes: Vec::new(),
         raw: format!(
             "round: {raw}; window: {} samples, {:.0} % lost",
             window.len(),

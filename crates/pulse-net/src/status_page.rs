@@ -34,6 +34,8 @@ pub fn snapshot(s: &Shared) -> serde_json::Value {
             "name": r.name,
             "area": r.area,
             "status": word(r.status),
+            // What it does to the light (by criticality).
+            "light": word(r.light),
             "cause": r.cause,
             "since": r.since,
         })

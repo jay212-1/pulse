@@ -104,6 +104,20 @@ Für `Managed switch (SNMP)` im Switch SNMP v2c zum Lesen einschalten, die Commu
 und die Port-Nummer (ifIndex) im Inventar eintragen. Manche Switches antworten nur bestimmten
 Absendern; dann den Pulse-Rechner dort erlauben. Pulse liest nur, es setzt nichts.
 
+### Timecode
+
+Pulse hört den Timecode mit und prüft Framerate, Geschwindigkeit, Aussetzer und Sprünge.
+
+- **MTC:** Preset `Timecode: MTC over the network`, Adresse = Rechner, der den Timecode sendet. Pulse
+  tritt dort der RTP-MIDI-Sitzung bei (Port 5004) und hört nur zu. In Show Master muss RTP-MIDI an
+  sein und der MTC-Ausgang auf das Netzwerk zeigen.
+- **LTC:** Preset `Timecode: LTC on an audio input`, dann im Inventar Audioeingang und Kanal wählen.
+  macOS fragt beim ersten Mal nach dem Mikrofon.
+- `frame rate`: Läuft der Timecode mit einer anderen Rate, wird es gelb.
+- `must run`: Ein gestoppter Timecode ist dann ein Ausfall. Ohne den Haken steht nur `stopped at …` da.
+- **Aussetzer** (Stille, danach weiter an der richtigen Stelle) machen eine Minute lang gelb.
+  **Sprünge** (Loops in der Show) stehen nur im Text. Beides steht mit Position im Event log.
+
 ## 4. Pulse Agent für Show-Rechner
 
 Der Agent ist ein kleines Programm für Zuspiel-, Backup- und Medienrechner. Pulse fragt ihn, wie

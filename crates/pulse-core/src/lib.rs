@@ -28,6 +28,7 @@ pub mod report;
 pub mod sacn;
 pub mod snmp;
 pub mod status;
+pub mod timecode;
 
 pub use events::{Event, EventKind, EventLog};
 pub use model::{Check, CheckKind, ConsoleModel, Criticality, Device, DeviceKind, Id, Profile};

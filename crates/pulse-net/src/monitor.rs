@@ -407,6 +407,7 @@ struct Listeners {
     sacn: Option<tokio::task::JoinHandle<()>>,
     sacn_universes: Arc<Mutex<BTreeSet<u16>>>,
     sweep: Option<tokio::task::JoinHandle<()>>,
+    timecode: crate::timecode::Threads,
     discovering: bool,
     /// Packets sent by listeners and discovery (added to the load).
     sent: Arc<AtomicU64>,
@@ -448,6 +449,7 @@ impl Listeners {
                 found::lock(found).sacn_state = found::Listener::Off;
             }
         }
+        self.timecode.apply(&crate::timecode::wanted(p), found);
         if opts.mdns {
             self.registry.set_types(found, &w.mdns);
         }
@@ -494,6 +496,7 @@ async fn run(
         sacn: None,
         sacn_universes: Arc::default(),
         sweep: None,
+        timecode: Default::default(),
         discovering: false,
         sent: Arc::new(AtomicU64::new(0)),
         counted: 0,

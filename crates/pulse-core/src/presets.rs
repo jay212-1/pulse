@@ -5,6 +5,7 @@
 use crate::model::{
     CheckKind, ConsoleModel, Criticality, DeviceKind, Id, Profile, DANTE_SERVICE, LANTERN_SERVICE,
 };
+use crate::timecode::Source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Preset {
@@ -36,12 +37,16 @@ pub enum Preset {
     AgentComputer,
     /// A computer with NDI Screen: an NDI source on its display.
     NdiPlayer,
+    /// A computer that sends MIDI timecode over RTP-MIDI (Show Master).
+    TimecodeMtc,
+    /// LTC on an audio input of this computer (no address, no ping).
+    TimecodeLtc,
     /// Anything else: ping.
     Generic,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 20] = [
+    pub const ALL: [Preset; 22] = [
         Preset::X32,
         Preset::XAir,
         Preset::Wing,
@@ -61,6 +66,8 @@ impl Preset {
         Preset::AccessPoint,
         Preset::AgentComputer,
         Preset::NdiPlayer,
+        Preset::TimecodeMtc,
+        Preset::TimecodeLtc,
         Preset::Generic,
     ];
 
@@ -84,6 +91,8 @@ impl Preset {
             Preset::ManagedSwitch => "Managed switch (SNMP)",
             Preset::AgentComputer => "Show computer with Pulse Agent",
             Preset::NdiPlayer => "NDI Screen (NDI on a display)",
+            Preset::TimecodeMtc => "Timecode: MTC over the network",
+            Preset::TimecodeLtc => "Timecode: LTC on an audio input",
             Preset::AccessPoint => "Wi-Fi access point",
             Preset::Generic => "Other device (ping)",
         }
@@ -107,6 +116,8 @@ impl Preset {
             Preset::ManagedSwitch => "Ping, and the switch answers SNMP (read-only, community \"public\"). Add a port to watch it.",
             Preset::AgentComputer => "Ping, and Pulse Agent on the computer: CPU, memory, free disk, programs that must run.",
             Preset::NdiPlayer => "Ping, and NDI Screen on the computer: the picture is on the display. Choose the source and display in the device's detail panel.",
+            Preset::TimecodeMtc => "Ping, and the MIDI timecode of its RTP-MIDI session: frame rate, dropouts, jumps. Set \"must run\" if it may never stop.",
+            Preset::TimecodeLtc => "LTC on an audio input of this computer: frame rate, dropouts, jumps. Choose the input in the inventory; no address needed.",
             Preset::TabletWifi => "Ping with Wi-Fi limits (more latency allowed, loss matters).",
             Preset::ShowMaster => "Ping, and the Show Master web port 7400.",
             Preset::Lantern => "Ping, and the Lantern announcement (mDNS).",
@@ -126,7 +137,8 @@ impl Preset {
             Preset::AgentComputer => DeviceKind::Computer,
             Preset::NdiPlayer => DeviceKind::NdiPlayer,
             Preset::TabletWifi => DeviceKind::Tablet,
-            Preset::ShowMaster | Preset::Lantern => DeviceKind::Computer,
+            Preset::ShowMaster | Preset::Lantern | Preset::TimecodeMtc => DeviceKind::Computer,
+            Preset::TimecodeLtc => DeviceKind::Other,
             Preset::Switch => DeviceKind::Switch,
             Preset::AccessPoint => DeviceKind::AccessPoint,
             Preset::Generic => DeviceKind::Other,
@@ -146,6 +158,8 @@ impl Preset {
             Preset::ManagedSwitch => "Switch",
             Preset::AgentComputer => "Show computer",
             Preset::NdiPlayer => "NDI screen",
+            Preset::TimecodeMtc => "Timecode",
+            Preset::TimecodeLtc => "LTC",
             Preset::TabletWifi => "Tablet",
             Preset::ShowMaster => "Show Master",
             Preset::Lantern => "Lantern",
@@ -205,6 +219,19 @@ impl Preset {
                 port: None,
             }],
             Preset::NdiPlayer => vec![CheckKind::NdiPlayer { port: None }],
+            Preset::TimecodeMtc => vec![CheckKind::Timecode {
+                source: Source::Mtc { port: None },
+                rate: None,
+                must_run: false,
+            }],
+            Preset::TimecodeLtc => vec![CheckKind::Timecode {
+                source: Source::Ltc {
+                    input: String::new(),
+                    channel: 0,
+                },
+                rate: None,
+                must_run: false,
+            }],
             Preset::ShowMaster => vec![CheckKind::Tcp { port: 7400 }],
             Preset::Lantern => vec![CheckKind::Mdns {
                 service: LANTERN_SERVICE.into(),
@@ -241,6 +268,11 @@ impl Profile {
         }
         if let Some(d) = self.device_mut(id) {
             d.criticality = preset.criticality();
+            if preset == Preset::TimecodeLtc {
+                // It is a cable into this computer: nothing to ping.
+                d.checks.retain(|c| c.kind != CheckKind::Ping);
+                d.checks.iter_mut().for_each(|c| c.critical = true);
+            }
         }
         id
     }

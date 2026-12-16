@@ -8,12 +8,16 @@ rust-version.workspace = true
 
 [dependencies]
 pulse-core.workspace = true
+sm-timecode.workspace = true
+sm-rtpmidi.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 serde_json.workspace = true
 socket2 = { version = "0.6", features = ["all"] }
 mdns-sd = { version = "=0.21.7", default-features = false, features = ["logging"] }
 if-addrs = "0.15"
+# LTC on an audio input.
+cpal = "0.15"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }

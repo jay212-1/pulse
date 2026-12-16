@@ -160,6 +160,16 @@ pub enum CheckKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
     },
+    /// Timecode arrives, at the right rate and without dropouts.
+    Timecode {
+        source: crate::timecode::Source,
+        /// The frame rate it should have; `None` = any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate: Option<sm_timecode::FrameRate>,
+        /// Stopped timecode is a failure (otherwise it just says "stopped").
+        #[serde(default)]
+        must_run: bool,
+    },
 }
 
 fn default_min_free_gb() -> f64 {
@@ -183,6 +193,7 @@ impl CheckKind {
             CheckKind::Snmp { if_index, .. } => format!("SNMP port {if_index}"),
             CheckKind::Agent { .. } => "Agent".into(),
             CheckKind::NdiPlayer { .. } => "NDI player".into(),
+            CheckKind::Timecode { source, .. } => format!("Timecode {}", source.label()),
         }
     }
     /// Seconds between two runs in monitoring.
@@ -191,6 +202,7 @@ impl CheckKind {
             CheckKind::Ping => 2.0,
             CheckKind::ArtNetUniverse { .. } | CheckKind::SacnUniverse { .. } => 1.0,
             CheckKind::Interface { .. } => 2.0,
+            CheckKind::Timecode { .. } => 1.0,
             _ => 5.0,
         }
     }
@@ -209,6 +221,7 @@ impl CheckKind {
                 | CheckKind::SacnUniverse { .. }
                 | CheckKind::Mdns { .. }
                 | CheckKind::Interface { .. }
+                | CheckKind::Timecode { .. }
         )
     }
     /// Other kinds a new check of a device can be (for the inventory).
@@ -250,6 +263,11 @@ impl CheckKind {
                 port: None,
             },
             CheckKind::NdiPlayer { port: None },
+            CheckKind::Timecode {
+                source: crate::timecode::Source::Mtc { port: None },
+                rate: None,
+                must_run: false,
+            },
         ]
     }
     /// A short name of the kind, without its settings ("TCP port").
@@ -267,6 +285,7 @@ impl CheckKind {
             CheckKind::Snmp { .. } => "SNMP switch",
             CheckKind::Agent { .. } => "Pulse Agent",
             CheckKind::NdiPlayer { .. } => "NDI player",
+            CheckKind::Timecode { .. } => "Timecode",
         }
     }
 }

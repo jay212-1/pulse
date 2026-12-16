@@ -441,3 +441,82 @@ fn an_mdns_service_we_announce_is_found() {
         )
     });
 }
+
+/// MTC from a real RTP-MIDI session on this computer: joined, followed, a
+/// dropout is noticed and logged, and a stop is a failure if it must run.
+#[test]
+fn midi_timecode_over_rtp_midi() {
+    use pulse_core::timecode::Source;
+    use sm_timecode::{FrameRate, MtcGenerator, TcTransport};
+    let mut c = sm_rtpmidi::SessionConfig::new("Show");
+    c.port = 0;
+    c.bind_addr = std::net::IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let desk = sm_rtpmidi::Session::start(c).unwrap();
+    let port = desk.local_addr().port();
+    let silent = Arc::new(AtomicBool::new(false));
+    let quiet = silent.clone();
+    let run = background(move |run| {
+        // Samples at 48 kHz stand in for the audio clock.
+        let mut g = MtcGenerator::new(48_000);
+        let mut t = TcTransport::stopped(FrameRate::F25);
+        t.running = true;
+        g.set_transport(t);
+        let start = Instant::now();
+        while run.load(Ordering::Relaxed) {
+            let until = (start.elapsed().as_secs_f64() * 48_000.0) as u64;
+            g.advance(until, &mut |_, bytes: &[u8]| {
+                if !quiet.load(Ordering::Relaxed) {
+                    let _ = desk.send(bytes);
+                }
+            });
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+    let mut p = Profile::default();
+    let kind = |rate, must_run| CheckKind::Timecode {
+        source: Source::Mtc { port: Some(port) },
+        rate,
+        must_run,
+    };
+    let good = fast(
+        &mut p,
+        "Playback",
+        "127.0.0.1",
+        kind(Some(FrameRate::F25), true),
+    );
+    let wrong = fast(
+        &mut p,
+        "Wrong rate",
+        "127.0.0.1",
+        kind(Some(FrameRate::F30), false),
+    );
+    let m = Monitor::start(
+        p,
+        Options {
+            mdns: false,
+            lan: false,
+            artnet_port: 0,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    wait(&m, "timecode runs", 15, |s| status(s, good) == Status::Ok);
+    wait(&m, "the wrong rate shows", 5, |s| {
+        status(s, wrong) == Status::Warn && cause(s, wrong).contains("25 fps instead of 30")
+    });
+    silent.store(true, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(420));
+    silent.store(false, Ordering::Relaxed);
+    wait(&m, "the dropout", 5, |s| {
+        cause(s, good).contains("1 dropout")
+    });
+    assert!(m.with(|s| s
+        .log
+        .iter()
+        .any(|e| e.device == good && e.cause.starts_with("timecode dropout of"))));
+    silent.store(true, Ordering::Relaxed);
+    wait(&m, "the stop", 10, |s| {
+        status(s, good) == Status::Down && cause(s, good).contains("stopped at")
+    });
+    run.store(false, Ordering::Relaxed);
+}

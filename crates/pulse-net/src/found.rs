@@ -73,6 +73,8 @@ pub struct Found {
     pub sacn_state: Listener,
     /// The UDP port the sACN listener is bound to.
     pub sacn_port: Option<u16>,
+    /// Timecode inputs the checks want.
+    pub timecode: crate::timecode::Inputs,
     /// Full name -> service.
     pub mdns: BTreeMap<String, Service>,
     pub mdns_state: Listener,

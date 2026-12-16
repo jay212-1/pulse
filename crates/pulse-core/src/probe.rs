@@ -91,7 +91,8 @@ impl Metric {
     pub fn format(self, v: f64) -> String {
         match self {
             Metric::LossPct => format!("{v:.0} %"),
-            Metric::Fps => format!("{v:.0} fps"),
+            Metric::Fps if (v - v.round()).abs() < 0.02 => format!("{v:.0} fps"),
+            Metric::Fps => format!("{v:.2} fps"),
             _ if v < 10.0 => format!("{v:.1} ms"),
             _ => format!("{v:.0} ms"),
         }
@@ -109,6 +110,9 @@ pub struct ProbeResult {
     pub via: String,
     /// Raw data for the diagnosis view.
     pub raw: String,
+    /// What happened since the last run, for the event log.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 impl ProbeResult {
@@ -120,6 +124,7 @@ impl ProbeResult {
             message: message.into(),
             via: String::new(),
             raw: String::new(),
+            notes: Vec::new(),
         }
     }
     pub fn metric(&self, m: Metric) -> Option<f64> {

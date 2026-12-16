@@ -26,6 +26,7 @@ pub mod probe;
 pub mod sacn;
 pub mod snmp;
 pub mod status_page;
+pub mod timecode;
 pub mod tools;
 pub mod udp;
 

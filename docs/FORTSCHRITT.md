@@ -48,3 +48,7 @@
 - Windows ist noch nie gebaut worden (`icmp_windows.rs`, Installer, Agent): das passiert beim ersten `./release.sh` auf dem Arch-PC. Danach den Installer einmal auf einem Windows-Rechner ausprobieren.
 - Mit dem Release: `icons/pulse.png` ins Launcher-Release-Repo und den Katalog dort aktualisieren (die Kachel ist in `showtime-suite` 0.3.3 schon drin).
 - Doppelklick auf eine `.pulse`-Datei einmal im Finder ausprobieren (nach `bash install-mac.sh`).
+
+## Erweiterungen ab 1.3 (2026-12-16)
+
+- 1.3.0 Timecode-Prüfung (MTC über RTP-MIDI, LTC über Audioeingang). Offen: MTC gegen Show Master und LTC gegen ein echtes Signal auf der Anlage prüfen; getestet ist eine echte RTP-MIDI-Sitzung auf diesem Rechner und die Auswertung.

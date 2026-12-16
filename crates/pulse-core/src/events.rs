@@ -20,6 +20,8 @@ pub enum EventKind {
     Unacked,
     /// The device is OK again, so its acknowledgement ended by itself.
     AckCleared,
+    /// Something a check noticed that changes no status by itself.
+    Note,
 }
 
 impl EventKind {
@@ -29,6 +31,7 @@ impl EventKind {
             EventKind::Acked => "Acknowledged".into(),
             EventKind::Unacked => "Acknowledgement removed".into(),
             EventKind::AckCleared => "Acknowledgement ended".into(),
+            EventKind::Note => "Noticed".into(),
         }
     }
     /// The status it changed to, if it is a status change.

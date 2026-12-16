@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "1.2.1"
+version = "1.3.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.85"
@@ -17,6 +17,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "
 pulse-core = { path = "crates/pulse-core" }
 pulse-net = { path = "crates/pulse-net" }
 pulse-sim = { path = "crates/pulse-sim" }
+# Copies from Show Master, kept as they are there.
+sm-timecode = { path = "crates/sm-timecode" }
+sm-rtpmidi = { path = "crates/sm-rtpmidi" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

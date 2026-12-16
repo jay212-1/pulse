@@ -112,6 +112,16 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
             target,
             port.unwrap_or(pulse_core::player::PORT),
         )),
+        CheckKind::Timecode {
+            source,
+            rate,
+            must_run,
+        } => Box::new(crate::timecode::TimecodeProbe {
+            key: crate::timecode::Key::new(&device.address, source),
+            rate: *rate,
+            must_run: *must_run,
+            told: now_ms(),
+        }),
         CheckKind::Mdns { service, instance } => Box::new(MdnsProbe {
             target,
             service: service_short(service).to_string(),
@@ -383,6 +393,7 @@ pub(crate) fn unknown(depth: Depth, msg: impl Into<String>, via: &str) -> ProbeR
 }
 
 /// The device's IPv4 address, or a result saying why there is none.
+#[allow(clippy::result_large_err)]
 pub(crate) async fn ipv4(
     target: &mut Target,
     ctx: &Ctx,

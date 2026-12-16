@@ -8,9 +8,11 @@ use egui::{vec2, RichText, Sense};
 use pulse_core::model::{
     Check, CheckKind, ConsoleModel, Criticality, Device, DeviceKind, Id, Profile, AREAS,
 };
+use pulse_core::timecode::Source;
 use pulse_core::Preset;
 use pulse_core::Status;
 use pulse_net::Nic;
+use sm_timecode::FrameRate;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -606,6 +608,9 @@ fn check_hint(k: &CheckKind) -> &'static str {
         CheckKind::NdiPlayer { .. } => {
             "Asks NDI Screen on the computer whether its source is on the display; choose source and display in the detail panel"
         }
+        CheckKind::Timecode { .. } => {
+            "Listens to MTC (joins the RTP-MIDI session at the device's address) or LTC on an audio input: frame rate, dropouts, jumps"
+        }
     }
 }
 
@@ -714,6 +719,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                         ui.add(egui::DragValue::new(min_free_gb).range(0.0..=10_000.0).speed(0.5).suffix(" GB"));
                     });
                 }
+                CheckKind::Timecode { source, rate, must_run } => timecode_form(ui, c.id, source, rate, must_run),
                 _ => {}
             }
             ui.horizontal(|ui| {
@@ -748,4 +754,81 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
         });
     ui.add_space(4.0);
     remove
+}
+
+/// Where the timecode comes from and what it should be like.
+fn timecode_form(
+    ui: &mut egui::Ui,
+    id: Id,
+    source: &mut Source,
+    rate: &mut Option<FrameRate>,
+    must_run: &mut bool,
+) {
+    let muted = |t: &str| RichText::new(t).color(theme::MUTED);
+    ui.horizontal_wrapped(|ui| {
+        let mtc = matches!(source, Source::Mtc { .. });
+        if ui
+            .selectable_label(mtc, "MTC")
+            .on_hover_text("MIDI timecode from the RTP-MIDI session at the device's address (Show Master: Setup > MIDI)")
+            .clicked()
+            && !mtc
+        {
+            *source = Source::Mtc { port: None };
+        }
+        if ui
+            .selectable_label(!mtc, "LTC")
+            .on_hover_text("On an audio input of this computer")
+            .clicked()
+            && mtc
+        {
+            *source = Source::Ltc {
+                input: String::new(),
+                channel: 0,
+            };
+        }
+        match source {
+            Source::Mtc { port } => {
+                ui.label(muted("RTP-MIDI port"));
+                let mut p = port.unwrap_or(pulse_core::timecode::RTP_PORT);
+                if ui.add(egui::DragValue::new(&mut p).range(1..=65534)).changed() {
+                    *port = (p != pulse_core::timecode::RTP_PORT).then_some(p);
+                }
+            }
+            Source::Ltc { input, channel } => {
+                egui::ComboBox::from_id_salt(("ltc_input", id))
+                    .selected_text(if input.is_empty() {
+                        "Default audio input"
+                    } else {
+                        input.as_str()
+                    })
+                    .width(180.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(input, String::new(), "Default audio input");
+                        for n in pulse_net::timecode::audio_inputs() {
+                            ui.selectable_value(input, n.clone(), n);
+                        }
+                    });
+                ui.label(muted("channel"));
+                let mut ch = *channel + 1;
+                if ui.add(egui::DragValue::new(&mut ch).range(1..=256)).changed() {
+                    *channel = ch.max(1) - 1;
+                }
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(muted("frame rate"));
+        egui::ComboBox::from_id_salt(("tc_rate", id))
+            .selected_text(rate.map(|r| r.label()).unwrap_or("any"))
+            .width(80.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(rate, None, "any");
+                for r in FrameRate::ALL {
+                    ui.selectable_value(rate, Some(r), r.label());
+                }
+            });
+        ui.checkbox(must_run, "must run").on_hover_text(
+            "Stopped timecode is a failure. Off: it may stop, between songs for example",
+        );
+    });
 }

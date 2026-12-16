@@ -294,7 +294,13 @@ impl Engine {
         if r.answered() {
             st.last_seen = Some(now);
         }
-        self.update(p, device, now)
+        let mut out: Vec<Event> = r
+            .notes
+            .iter()
+            .map(|n| Event::new(now, d, EventKind::Note, n))
+            .collect();
+        out.extend(self.update(p, device, now));
+        out
     }
 
     /// Let time pass: flapping ends once the window holds fewer changes.

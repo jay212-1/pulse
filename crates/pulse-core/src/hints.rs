@@ -120,6 +120,15 @@ pub fn hints(d: &Device, last: &[Option<&ProbeResult>], nets: &[Net]) -> Vec<Str
             CheckKind::NdiPlayer { .. } if msg.contains("not found on the network") => say(
                 "The player does not see the source: is the sender running, and are both in the same network and NDI group? Multicast/mDNS problems hide NDI sources too.".into(),
             ),
+            CheckKind::Timecode { .. } if msg.contains("rtp-midi") => say(
+                "Pulse joins the RTP-MIDI session at this address: is RTP-MIDI on there (Show Master: Setup > MIDI), is the port right, and does its firewall allow UDP 5004 and 5005?".into(),
+            ),
+            CheckKind::Timecode { .. } if msg.contains("dropout") => say(
+                "Timecode dropouts: over Wi-Fi use a cable instead; with LTC check the level and that no effect or limiter is in the way.".into(),
+            ),
+            CheckKind::Timecode { .. } if msg.contains("instead of") => say(
+                "The sender counts in another frame rate than expected: make both ends use the same, or positions drift apart.".into(),
+            ),
             CheckKind::Mdns { .. } | CheckKind::Ndi { .. } if failed(r) => say(
                 "Announcements use multicast: switches with IGMP snooping but no querier drop them after a few minutes. Check the switch's IGMP settings.".into(),
             ),

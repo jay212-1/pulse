@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+- Timecode check: Pulse listens to MTC (it joins the RTP-MIDI session of the sender) or to LTC on an audio
+  input and checks the frame rate, the speed and dropouts. Jumps (a loop in the show) are told from
+  dropouts and only mentioned. Optional: stopped timecode is a failure ("must run"). Two new presets.
+- The event log also gets what a check notices without a status change: every timecode dropout and jump,
+  with its position.
+- Status page: each problem says what it does to the light (`light`), for Show Master's new notice.
+
 ## 1.2.1
 
 - Status page in the browser on the suite's design tokens: the suite's green, yellow and red, the
