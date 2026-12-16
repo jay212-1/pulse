@@ -258,6 +258,9 @@ pub fn profile(sim: &Sim) -> Profile {
                 *if_index = 1;
                 *pt = Some(port("Core switch"));
             }
+            if let CheckKind::SwitchPorts { port: pt, .. } = &mut c.kind {
+                *pt = Some(port("Core switch"));
+            }
         }
     }
     add(

@@ -30,6 +30,7 @@ pub mod sacn;
 pub mod show_master;
 pub mod snmp;
 pub mod status;
+pub mod switch;
 pub mod timecode;
 
 pub use events::{Event, EventKind, EventLog};

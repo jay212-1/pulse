@@ -63,3 +63,5 @@
 - 2026-12-16: Aufnahme der Show als Textdatei mit einer JSON-Zeile je Ereignis (`.pulserec`) statt Datenbank: absturzsicher durch Anhängen, unbekannte Zeilen werden übersprungen. Messwerte je 10 s als kleinster, mittlerer und größter Wert. Geschrieben wird auf eigenem Thread; höchstens 64 MB je Aufnahme und 100 Aufnahmen je Ordner.
 - 2026-12-16: Zustand der Programme: Show Master antwortet selbst (`/api/v1/health`), die Programme ohne Netzdienst schreiben eine kleine Datei, die der Agent mitliest. So öffnet kein Programm einen neuen Port.
 - 2026-12-16: Haupt/Backup-Vergleich ist eine Prüfung am Backup-Gerät mit der Adresse des Hauptrechners. Antwortet der Hauptrechner nicht, wird das Backup gelb statt grün, denn dann ist nichts verglichen.
+- 2026-12-16: Abhängigkeiten ändern nur, was als Grund gemeldet wird, nicht Zustand, Zähler oder Ampelfarbe. Schuld ist der oberste Switch, der ohne funktionierendes Gerät dazwischen ausgefallen ist; ein quittierter verdeckt nichts, Kreise werden ignoriert.
+- 2026-12-16: Alle Ports per GETBULK statt einzeln (48 Ports in rund 14 Paketen alle 10 s). GETBULK ist wie GET nur eine Abfrage, SET gibt es in Pulse weiterhin nicht.

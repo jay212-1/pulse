@@ -145,6 +145,18 @@ pub enum CheckKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
     },
+    /// All ports of a managed switch over SNMP: load, speed, errors, PoE.
+    SwitchPorts {
+        community: String,
+        /// Ports (ifIndex) that must be up with 1 Gbit/s: "1-8, 24".
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        gigabit: String,
+        /// Yellow over this load, percent.
+        #[serde(default = "default_max_load")]
+        max_load: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
     /// Pulse Agent on a show computer answers: CPU, memory, disk, and the
     /// named programs run.
     Agent {
@@ -182,6 +194,10 @@ pub enum CheckKind {
     },
 }
 
+fn default_max_load() -> f64 {
+    80.0
+}
+
 fn default_min_free_gb() -> f64 {
     5.0
 }
@@ -201,6 +217,7 @@ impl CheckKind {
             CheckKind::SacnUniverse { universe, .. } => format!("sACN {universe}"),
             CheckKind::Snmp { if_index: 0, .. } => "SNMP".into(),
             CheckKind::Snmp { if_index, .. } => format!("SNMP port {if_index}"),
+            CheckKind::SwitchPorts { .. } => "Switch ports".into(),
             CheckKind::Agent { .. } => "Agent".into(),
             CheckKind::ShowMaster { main, .. } if main.trim().is_empty() => {
                 "Show Master state".into()
@@ -217,6 +234,7 @@ impl CheckKind {
             CheckKind::ArtNetUniverse { .. } | CheckKind::SacnUniverse { .. } => 1.0,
             CheckKind::Interface { .. } => 2.0,
             CheckKind::Timecode { .. } => 1.0,
+            CheckKind::SwitchPorts { .. } => 10.0,
             _ => 5.0,
         }
     }
@@ -225,6 +243,8 @@ impl CheckKind {
             CheckKind::Ping => 1000,
             // It looks for its files on the disk first.
             CheckKind::ShowMaster { .. } => 3000,
+            // Several questions one after the other.
+            CheckKind::SwitchPorts { .. } => 5000,
             _ => 1500,
         }
     }
@@ -273,6 +293,12 @@ impl CheckKind {
                 if_index: 0,
                 port: None,
             },
+            CheckKind::SwitchPorts {
+                community: "public".into(),
+                gigabit: String::new(),
+                max_load: default_max_load(),
+                port: None,
+            },
             CheckKind::Agent {
                 processes: Vec::new(),
                 min_free_gb: 5.0,
@@ -303,6 +329,7 @@ impl CheckKind {
             CheckKind::Interface { .. } => "Interface",
             CheckKind::SacnUniverse { .. } => "sACN universe",
             CheckKind::Snmp { .. } => "SNMP switch",
+            CheckKind::SwitchPorts { .. } => "Switch ports",
             CheckKind::Agent { .. } => "Pulse Agent",
             CheckKind::ShowMaster { .. } => "Show Master",
             CheckKind::NdiPlayer { .. } => "NDI player",
@@ -469,6 +496,10 @@ pub struct Device {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub interface: String,
     pub criticality: Criticality,
+    /// The switch or access point it is connected to: when that is down,
+    /// this device's outage is counted there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub behind: Option<Id>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub notes: String,
     pub enabled: bool,
@@ -487,6 +518,7 @@ impl Default for Device {
             mac: String::new(),
             interface: String::new(),
             criticality: Criticality::Important,
+            behind: None,
             notes: String::new(),
             enabled: true,
             hysteresis: Hysteresis::default(),
@@ -574,6 +606,23 @@ impl Profile {
 
     pub fn device(&self, id: Id) -> Option<&Device> {
         self.devices.iter().find(|d| d.id == id)
+    }
+
+    /// What `id` is connected to; nothing for a chain that leads in a circle.
+    pub fn upstream(&self, id: Id) -> Option<Id> {
+        let first = self.device(id)?.behind?;
+        let mut at = self.device(first)?;
+        for _ in 0..=self.devices.len() {
+            if at.id == id {
+                return None;
+            }
+            match at.behind.and_then(|b| self.device(b)) {
+                Some(b) => at = b,
+                None => return Some(first),
+            }
+        }
+        // The circle is further up; this device is not part of it.
+        Some(first)
     }
 
     pub fn device_mut(&mut self, id: Id) -> Option<&mut Device> {

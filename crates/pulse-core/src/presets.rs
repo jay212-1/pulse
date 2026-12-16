@@ -117,7 +117,7 @@ impl Preset {
             Preset::ArtNetNode => "Ping, and the answer to ArtPoll.",
             Preset::ArtNetSender => "Ping, and the frames of universe 0 (at least 20 per second).",
             Preset::SacnSender => "Ping, and the sACN frames of universe 1 (at least 20 per second).",
-            Preset::ManagedSwitch => "Ping, and the switch answers SNMP (read-only, community \"public\"). Add a port to watch it.",
+            Preset::ManagedSwitch => "Ping, and over SNMP (read-only, community \"public\") all ports: load, speed, errors, PoE. Enter the ports that must have 1 Gbit/s.",
             Preset::AgentComputer => "Ping, and Pulse Agent on the computer: CPU, memory, free disk, programs that must run.",
             Preset::NdiPlayer => "Ping, and NDI Screen on the computer: the picture is on the display. Choose the source and display in the device's detail panel.",
             Preset::TimecodeMtc => "Ping, and the MIDI timecode of its RTP-MIDI session: frame rate, dropouts, jumps. Set \"must run\" if it may never stop.",
@@ -217,11 +217,19 @@ impl Preset {
                 universe: 1,
                 min_fps: 20.0,
             }],
-            Preset::ManagedSwitch => vec![CheckKind::Snmp {
-                community: "public".into(),
-                if_index: 0,
-                port: None,
-            }],
+            Preset::ManagedSwitch => vec![
+                CheckKind::Snmp {
+                    community: "public".into(),
+                    if_index: 0,
+                    port: None,
+                },
+                CheckKind::SwitchPorts {
+                    community: "public".into(),
+                    gigabit: String::new(),
+                    max_load: 80.0,
+                    port: None,
+                },
+            ],
             Preset::AgentComputer => vec![CheckKind::Agent {
                 processes: Vec::new(),
                 min_free_gb: 5.0,

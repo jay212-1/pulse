@@ -111,6 +111,18 @@ pub fn hints(d: &Device, last: &[Option<&ProbeResult>], nets: &[Net]) -> Vec<Str
             CheckKind::Snmp { .. } if msg.contains("new errors") => say(
                 "Rising error counters on a port: a bad cable or plug, or a duplex mismatch.".into(),
             ),
+            CheckKind::SwitchPorts { .. } if msg.contains("no snmp answer") && ping_ok => say(
+                "The switch answers ping but not SNMP: SNMP may be off, the community wrong, or only allowed from some addresses.".into(),
+            ),
+            CheckKind::SwitchPorts { .. } if msg.contains("slower than") => say(
+                "A port only got 100 Mbit/s: mostly a damaged cable or plug (one broken pair is enough), or a device that cannot do more. Dante and NDI need 1 Gbit/s.".into(),
+            ),
+            CheckKind::SwitchPorts { .. } if msg.contains("% load") => say(
+                "A port is almost full: NDI streams take 100 to 250 Mbit/s each. Audio over the same port gets dropouts; give video its own uplink.".into(),
+            ),
+            CheckKind::SwitchPorts { .. } if msg.contains("poe") => say(
+                "Power over Ethernet: when the switch runs out of power it switches devices off. Move some to another switch or an injector.".into(),
+            ),
             CheckKind::Agent { .. } if failed(r) && ping_ok && !msg.contains("not running") => say(
                 "The computer answers ping but not Pulse Agent: is the agent running there, and does its firewall allow TCP 7471?".into(),
             ),

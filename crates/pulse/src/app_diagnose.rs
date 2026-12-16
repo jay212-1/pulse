@@ -58,6 +58,10 @@ fn metrics(c: &Check) -> Vec<(Metric, Option<(f64, bool)>)> {
         CheckKind::ArtNetUniverse { min_fps, .. } | CheckKind::SacnUniverse { min_fps, .. } => {
             vec![(Metric::Fps, Some((*min_fps, false)))]
         }
+        CheckKind::SwitchPorts { max_load, .. } => vec![
+            (Metric::LoadPct, Some((*max_load, true))),
+            (Metric::PoeWatts, None),
+        ],
         CheckKind::Timecode { .. } => vec![(Metric::Fps, None)],
         _ => Vec::new(),
     }

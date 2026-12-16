@@ -937,3 +937,38 @@ fn the_show_history_records_and_shows_a_timeline() {
         })
     });
 }
+
+#[test]
+fn devices_behind_a_switch_and_its_ports() {
+    let mut h = harness();
+    let mut p = pulse_core::Profile::default();
+    use pulse_core::presets::Preset;
+    let sw = p.add_preset(Preset::ManagedSwitch, "Switch FOH", "127.0.0.1");
+    let desk = p.add_preset(Preset::X32, "Desk", "127.0.0.1");
+    p.device_mut(desk).unwrap().behind = Some(sw);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Hall.pulse");
+    pulse_core::profile::save(&p, &path).unwrap();
+    h.state_mut().open(Some(path.clone()));
+    settle(&mut h);
+    h.state_mut().page = pulse::app::Page::Inventory;
+    h.state_mut().inventory.selection = [desk].into_iter().collect();
+    settle(&mut h);
+    shot(&mut h, "inventory-behind");
+    h.state_mut().inventory.selection = [sw].into_iter().collect();
+    settle(&mut h);
+    h.get_by_label("must have 1 Gbit/s");
+    shot(&mut h, "inventory-switch");
+    h.state_mut().inventory.selection = [sw, desk].into_iter().collect();
+    settle(&mut h);
+    shot(&mut h, "inventory-behind-bulk");
+    // Saved and read back.
+    assert_eq!(
+        pulse_core::profile::load(&path)
+            .unwrap()
+            .device(desk)
+            .unwrap()
+            .behind,
+        Some(sw)
+    );
+}

@@ -400,6 +400,27 @@ impl Engine {
         out
     }
 
+    /// The switch to blame for `id` being down: the furthest one up the line
+    /// that is down, too, with nothing working in between. One that was
+    /// acknowledged counts as known and does not hide anything.
+    fn culprit<'p>(&self, p: &'p Profile, id: Id) -> Option<&'p Device> {
+        let mut root = None;
+        let mut at = id;
+        for _ in 0..p.devices.len() {
+            let Some(up) = p.upstream(at) else { break };
+            let down = self
+                .devices
+                .get(&up)
+                .is_some_and(|s| s.status == Status::Down && s.ack.is_none());
+            if !down || up == id {
+                break;
+            }
+            root = p.device(up);
+            at = up;
+        }
+        root
+    }
+
     /// Area and overall lights with reasons.
     pub fn overview(&self, p: &Profile) -> Overview {
         let mut all = Vec::new();
@@ -416,6 +437,9 @@ impl Engine {
             .collect();
         let mut overall = Status::Unknown;
         let mut counts = Counts::default();
+        // Switch that is down -> devices behind it that are down, and the
+        // worst they do to the light.
+        let mut behind: BTreeMap<Id, (usize, Status)> = BTreeMap::new();
         for d in &p.devices {
             let Some(st) = self.devices.get(&d.id) else {
                 continue;
@@ -455,9 +479,51 @@ impl Engine {
             };
             area.light = Status::worst(area.light, light);
             overall = Status::worst(overall, light);
-            if light.is_bad() {
+            let root = (st.status == Status::Down)
+                .then(|| self.culprit(p, d.id))
+                .flatten();
+            if let Some(root) = root {
+                // One cause, one alarm: told with the switch.
+                let b = behind.entry(root.id).or_insert((0, Status::Ok));
+                *b = (b.0 + 1, Status::worst(b.1, light));
+                if light.is_bad() {
+                    area.reasons.push(Reason {
+                        cause: format!("behind {}, which is down", root.name),
+                        ..reason(light)
+                    });
+                }
+            } else if light.is_bad() {
                 area.reasons.push(reason(light));
                 all.push(reason(light));
+            }
+        }
+        for (id, (n, light)) in behind {
+            let (Some(d), Some(st)) = (p.device(id), self.devices.get(&id)) else {
+                continue;
+            };
+            let more = format!(
+                ", {n} {} behind it",
+                if n == 1 { "device" } else { "devices" }
+            );
+            let mut known = false;
+            let of_area = areas.iter_mut().flat_map(|a| &mut a.reasons);
+            for r in all.iter_mut().chain(of_area).filter(|r| r.device == id) {
+                r.cause.push_str(&more);
+                r.light = Status::worst(r.light, light);
+                known = true;
+            }
+            // The switch alone would not show (optional, ignored).
+            if !known && light.is_bad() {
+                all.push(Reason {
+                    device: id,
+                    name: d.name.clone(),
+                    area: d.area.clone(),
+                    criticality: d.criticality,
+                    status: st.status,
+                    light,
+                    cause: st.cause.clone() + &more,
+                    since: st.since,
+                });
             }
         }
         let order = |a: &Reason, b: &Reason| {
@@ -943,5 +1009,107 @@ mod tests {
         assert!(t.e.device(d).is_none());
         // Results for it are ignored.
         assert!(t.e.apply(&t.p, d, 2, &res(Outcome::Fail), t.now).is_empty());
+    }
+
+    #[test]
+    fn a_switch_takes_the_blame_for_what_is_behind_it() {
+        let mut p = Profile::default();
+        let core = p.add_device(DeviceKind::Switch, "Core", "10.0.0.1");
+        let foh = p.add_device(DeviceKind::Switch, "Switch FOH", "10.0.0.2");
+        let desk = p.add_device(DeviceKind::Console, "Desk", "10.0.0.3");
+        let tab = p.add_device(DeviceKind::Tablet, "iPad", "10.0.0.4");
+        let other = p.add_device(DeviceKind::Stagebox, "Stagebox", "10.0.0.5");
+        for (d, b) in [(foh, core), (desk, foh), (tab, foh)] {
+            p.device_mut(d).unwrap().behind = Some(b);
+        }
+        p.device_mut(desk).unwrap().criticality = Criticality::Critical;
+        let mut e = Engine::new(&p, 0);
+        let set = |e: &mut Engine, ids: &[Id], o: Outcome, at: Ms| {
+            for d in ids {
+                let c = p.device(*d).unwrap().checks[0].id;
+                for k in 0..3 {
+                    e.apply(&p, *d, c, &res(o), at + k * 1000);
+                }
+            }
+        };
+        set(&mut e, &[core, foh, desk, tab, other], Outcome::Ok, 1000);
+        set(&mut e, &[foh, desk, tab, other], Outcome::Fail, 10_000);
+        let o = e.overview(&p);
+        // The desk is critical: red, told at the switch.
+        assert_eq!(o.light, Status::Down);
+        let told: Vec<_> = o
+            .reasons
+            .iter()
+            .map(|r| (r.name.as_str(), r.cause.as_str(), r.light))
+            .collect();
+        assert_eq!(
+            told,
+            vec![
+                (
+                    "Switch FOH",
+                    "not reachable, 2 devices behind it",
+                    Status::Down
+                ),
+                ("Stagebox", "not reachable", Status::Warn),
+            ]
+        );
+        assert_eq!(o.counts.down, 4);
+        let area = o
+            .areas
+            .iter()
+            .find(|a| a.area == p.device(desk).unwrap().area);
+        assert!(area
+            .unwrap()
+            .reasons
+            .iter()
+            .any(|r| r.cause == "behind Switch FOH, which is down"));
+        // The whole line is down: the first switch is to blame.
+        set(&mut e, &[core], Outcome::Fail, 20_000);
+        assert_eq!(e.overview(&p).reasons[0].name, "Core");
+        assert!(e.overview(&p).reasons[0]
+            .cause
+            .ends_with("3 devices behind it"));
+        // Known to be off: the devices speak for themselves again.
+        set(&mut e, &[core], Outcome::Ok, 30_000);
+        e.ack(&p, foh, "off", 31_000);
+        let names: Vec<_> = e
+            .overview(&p)
+            .reasons
+            .iter()
+            .map(|r| r.name.clone())
+            .collect();
+        assert_eq!(names, vec!["Desk", "iPad", "Stagebox"]);
+        // Only the desk is down: its own problem.
+        set(&mut e, &[foh, tab, other], Outcome::Ok, 40_000);
+        assert_eq!(e.overview(&p).reasons[0].cause, "not reachable");
+    }
+
+    #[test]
+    fn switches_in_a_circle_hide_nothing() {
+        let mut p = Profile::default();
+        let a = p.add_device(DeviceKind::Switch, "A", "10.0.0.1");
+        let b = p.add_device(DeviceKind::Switch, "B", "10.0.0.2");
+        let c = p.add_device(DeviceKind::Other, "C", "10.0.0.3");
+        for (d, up) in [(a, b), (b, a), (c, a)] {
+            p.device_mut(d).unwrap().behind = Some(up);
+        }
+        assert_eq!((p.upstream(a), p.upstream(b)), (None, None));
+        assert_eq!(p.upstream(c), Some(a));
+        let mut e = Engine::new(&p, 0);
+        for d in &p.devices {
+            for k in 0..3 {
+                e.apply(&p, d.id, d.checks[0].id, &res(Outcome::Fail), k);
+            }
+        }
+        let names: Vec<_> = e
+            .overview(&p)
+            .reasons
+            .iter()
+            .map(|r| r.name.clone())
+            .collect();
+        assert_eq!(names, vec!["A", "B"]);
+        // A deleted switch is no switch.
+        p.devices.retain(|d| d.id != a);
+        assert_eq!(p.upstream(c), None);
     }
 }

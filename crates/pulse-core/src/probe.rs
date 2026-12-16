@@ -75,6 +75,10 @@ pub enum Metric {
     Fps,
     /// Time until a protocol answer arrived, ms.
     AnswerMs,
+    /// Load of a switch's busiest port, percent.
+    LoadPct,
+    /// Power over Ethernet a switch gives, watts.
+    PoeWatts,
 }
 
 impl Metric {
@@ -86,11 +90,14 @@ impl Metric {
             Metric::ConnectMs => "Connect",
             Metric::Fps => "Frame rate",
             Metric::AnswerMs => "Answer",
+            Metric::LoadPct => "Busiest port",
+            Metric::PoeWatts => "PoE",
         }
     }
     pub fn format(self, v: f64) -> String {
         match self {
-            Metric::LossPct => format!("{v:.0} %"),
+            Metric::LossPct | Metric::LoadPct => format!("{v:.0} %"),
+            Metric::PoeWatts => format!("{v:.0} W"),
             Metric::Fps if (v - v.round()).abs() < 0.02 => format!("{v:.0} fps"),
             Metric::Fps => format!("{v:.2} fps"),
             _ if v < 10.0 => format!("{v:.1} ms"),

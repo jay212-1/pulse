@@ -450,6 +450,20 @@ impl App {
                 apply(self, &|d| d.enabled = false);
             }
         });
+        if switches(profile).next().is_some() {
+            ui.add_space(8.0);
+            ui.label(RichText::new("Behind (connected to)").color(theme::MUTED));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Nothing").clicked() {
+                    apply(self, &|d| d.behind = None);
+                }
+                for s in switches(profile) {
+                    if ui.button(&s.name).clicked() {
+                        apply(self, &|d| d.behind = (d.id != s.id).then_some(s.id));
+                    }
+                }
+            });
+        }
         ui.add_space(8.0);
         ui.label(
             RichText::new("Wi-Fi or wired thresholds for all their checks").color(theme::MUTED),
@@ -471,6 +485,13 @@ impl App {
             }
         });
     }
+}
+
+/// What devices can be behind of.
+fn switches(p: &Profile) -> impl Iterator<Item = &Device> {
+    p.devices
+        .iter()
+        .filter(|d| matches!(d.kind, DeviceKind::Switch | DeviceKind::AccessPoint))
 }
 
 /// The fields of one device.
@@ -535,6 +556,20 @@ fn device_form(ui: &mut egui::Ui, d: &mut Device, profile: &Profile, nics: &[Nic
             })
             .response
             .on_hover_text("Critical down: red. Important down or critical degraded: yellow. Optional: at most yellow.");
+            ui.end_row();
+            ui.label(RichText::new("Behind").color(theme::MUTED));
+            let name = |id: Id| profile.device(id).map(|x| x.name.clone());
+            egui::ComboBox::from_id_salt(("behind", d.id))
+                .selected_text(d.behind.and_then(name).unwrap_or_else(|| "Nothing".into()))
+                .width(240.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut d.behind, None, "Nothing");
+                    for s in switches(profile).filter(|s| s.id != d.id) {
+                        ui.selectable_value(&mut d.behind, Some(s.id), &s.name);
+                    }
+                })
+                .response
+                .on_hover_text("The switch or access point it is connected to. When that is down, Pulse raises one alarm there instead of one per device.");
             ui.end_row();
             ui.label(RichText::new("Checked").color(theme::MUTED));
             ui.checkbox(&mut d.enabled, "Enabled");
@@ -601,6 +636,9 @@ fn check_hint(k: &CheckKind) -> &'static str {
         }
         CheckKind::Snmp { .. } => {
             "Asks the switch over SNMP v2c (read-only): name, uptime, and a port's link and errors"
+        }
+        CheckKind::SwitchPorts { .. } => {
+            "Reads all ports of the switch over SNMP v2c (read-only): load, speed, errors, power over Ethernet"
         }
         CheckKind::Agent { .. } => {
             "Asks Pulse Agent on the computer: CPU, memory, free disk, and that the named programs run"
@@ -702,6 +740,20 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                         if *if_index == 0 {
                             ui.label(RichText::new("switch only").small().color(theme::MUTED));
                         }
+                    });
+                }
+                CheckKind::SwitchPorts { community, gigabit, max_load, .. } => {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("community").color(theme::MUTED));
+                        ui.add(egui::TextEdit::singleline(community).desired_width(110.0).font(egui::TextStyle::Monospace));
+                        ui.label(RichText::new("yellow over").color(theme::MUTED));
+                        ui.add(egui::DragValue::new(max_load).range(1.0..=100.0).speed(0.5).suffix(" % load"));
+                    });
+                    ui.horizontal(|ui| {
+                        let l = ui.label(RichText::new("must have 1 Gbit/s").color(theme::MUTED));
+                        ui.add(egui::TextEdit::singleline(gigabit).hint_text("ports, e.g. 1-8, 24").desired_width(160.0))
+                            .labelled_by(l.id)
+                            .on_hover_text("These ports must be up at 1 Gbit/s or more (numbers as in the raw data of the check). Others at 100 Mbit/s are only mentioned.");
                     });
                 }
                 CheckKind::Agent { processes, min_free_gb, .. } => {

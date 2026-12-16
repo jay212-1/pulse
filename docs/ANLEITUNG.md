@@ -71,7 +71,7 @@ Der Ping-Sweep über das ganze Subnetz startet erst, wenn du `Start sweep` klick
 | Show Master backup computer | wie oben, dazu der Vergleich mit dem Hauptrechner |
 | Lantern computer | Ping und die Lantern-Ankündigung (mDNS) |
 | Network switch | Ping |
-| Managed switch (SNMP) | Ping und Antwort auf SNMP v2c; mit eingetragenem Port auch dessen Zustand und Fehlerzähler |
+| Managed switch (SNMP) | Ping und über SNMP v2c alle Ports: Last, Tempo, Fehler, PoE |
 | Show computer with Pulse Agent | Rechnerzustand und laufende Programme über den Agent |
 | NDI Screen (NDI on a display) | Ping und NDI Screen: ist das Bild auf dem Display? Quelle und Display wählt man im Detail-Panel |
 | Wi-Fi access point, Other device | Ping |
@@ -103,7 +103,25 @@ Quelle mit niedrigerer Priorität gilt als Backup und ist in Ordnung.
 
 Für `Managed switch (SNMP)` im Switch SNMP v2c zum Lesen einschalten, die Community (oft `public`)
 und die Port-Nummer (ifIndex) im Inventar eintragen. Manche Switches antworten nur bestimmten
-Absendern; dann den Pulse-Rechner dort erlauben. Pulse liest nur, es setzt nichts.
+Absendern; dann den Absendern; dann den Pulse-Rechner dort erlauben. Pulse liest nur, es setzt nichts.
+
+Die Prüfung `Switch ports` liest alle 10 Sekunden alle Ports: Last, Tempo, Fehlerzähler und PoE-Leistung.
+
+- Gelb wird es ab 80 % Last (einstellbar), bei neuen Fehlern, bei einer PoE-Störung und wenn die
+  PoE-Leistung fast aufgebraucht ist.
+- `must have 1 Gbit/s`: Hier die Ports eintragen, die Gigabit brauchen, zum Beispiel `1-8, 24` (Dante, NDI).
+  Ist so ein Port aus, meldet die Prüfung einen Ausfall; läuft er nur mit 100 Mbit/s, wird es gelb. Bei allen
+  anderen Ports steht 100 Mbit/s nur im Text.
+- Die Port-Nummern stehen im Detail-Panel unter den Rohdaten.
+
+### Geräte hinter einem Switch
+
+Im Inventar bei `Behind` den Switch oder Access Point wählen, an dem ein Gerät hängt (mehrere Geräte
+markieren geht auch). Fällt der Switch aus, meldet Pulse nur ihn: `Switch FOH: not reachable, 8 devices
+behind it`. Die Ampel wird so rot wie vorher, und jede Kachel zeigt weiter ihren eigenen Zustand. In den
+ersten Sekunden können die Geräte noch einzeln erscheinen, bis Pulse auch den Switch als ausgefallen
+erkennt. Der Switch braucht dafür eine eigene Adresse; ein einfacher Switch ohne Adresse lässt sich nicht
+prüfen.
 
 ### Show Master, Haupt- und Backup-Rechner
 

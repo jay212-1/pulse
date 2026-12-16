@@ -1,4 +1,4 @@
-//! SNMP v2c, read-only and minimal: a GET for a few values of a switch
+//! SNMP v2c, read-only and minimal: a GET (or GETBULK) for values of a switch
 //! (name, uptime, one port's description, state and error counters), the
 //! BER encoding both ways (the simulator answers), and how a reading is
 //! judged. Pulse never sends SET.
@@ -8,6 +8,8 @@ use crate::probe::Outcome;
 pub const PORT: u16 = 161;
 pub const GET: u8 = 0xa0;
 pub const RESPONSE: u8 = 0xa2;
+/// Several rows of a table at once; a question like GET.
+pub const GET_BULK: u8 = 0xa5;
 
 pub type Oid = Vec<u32>;
 
@@ -84,6 +86,15 @@ impl Message {
             error_status: 0,
             error_index: 0,
             vars: oids.into_iter().map(|o| (o, Value::Null)).collect(),
+        }
+    }
+    /// The next `rows` values after each of `oids`. (In a GETBULK the two
+    /// error fields hold "non-repeaters" and "max-repetitions".)
+    pub fn bulk(community: &str, request_id: i32, rows: i64, oids: Vec<Oid>) -> Self {
+        Message {
+            pdu: GET_BULK,
+            error_index: rows,
+            ..Message::get(community, request_id, oids)
         }
     }
     pub fn value(&self, oid: &[u32]) -> Option<&Value> {

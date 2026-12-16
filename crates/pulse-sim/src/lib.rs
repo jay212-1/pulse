@@ -561,7 +561,43 @@ fn spawn_device(
                     let Some(m) = Message::decode(&buf[..n]) else {
                         continue;
                     };
-                    if m.pdu != snmp::GET || m.community != "public" {
+                    if m.community != "public" {
+                        continue;
+                    }
+                    if m.pdu == snmp::GET_BULK {
+                        let secs = started.elapsed().as_millis() as u64;
+                        let down = fault.closed.load(Ordering::Relaxed);
+                        let errors = fault.errors.load(Ordering::Relaxed);
+                        let state = pulse_core::switch::Ports {
+                            ports: (1u32..)
+                                .zip(&ports)
+                                .map(|(i, name)| pulse_core::switch::Port {
+                                    index: i,
+                                    name: name.clone(),
+                                    up: !(i == 1 && down),
+                                    mbit: 1000,
+                                    // 40 Mbit/s and 5 Mbit/s.
+                                    octets_in: Some(secs * 5_000),
+                                    octets_out: Some(secs * 625),
+                                    errors: if i == 1 { errors } else { 0 },
+                                })
+                                .collect(),
+                            poe: Some((84, 370)),
+                            poe_faults: Vec::new(),
+                        };
+                        let vars =
+                            pulse_core::switch::answer_bulk(&m, &pulse_core::switch::mib(&state));
+                        let resp = Message {
+                            pdu: snmp::RESPONSE,
+                            error_status: 0,
+                            error_index: 0,
+                            vars,
+                            ..m
+                        };
+                        let _ = sock.send_to(&resp.encode(), from).await;
+                        continue;
+                    }
+                    if m.pdu != snmp::GET {
                         continue;
                     }
                     let errors = fault.errors.load(Ordering::Relaxed);

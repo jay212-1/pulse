@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0
+
+- Devices can be "behind" a switch or access point (inventory, also for several devices at once). When the
+  switch is down, Pulse raises one alarm there ("not reachable, 8 devices behind it") instead of one per
+  device. The light is as red as before, the tiles and the event log still show each device. Switches can be
+  behind switches. An acknowledged switch hides nothing.
+- New check "Switch ports" for managed switches (SNMP, read-only), part of the preset "Managed switch (SNMP)":
+  all ports with load, speed and errors, and power over Ethernet. Yellow when a port is over 80 % load, gets
+  new errors, has a PoE fault, or the PoE budget is almost used up. Ports that must have 1 Gbit/s can be
+  listed: red when down, yellow at 100 Mbit/s. Others at 100 Mbit/s are only mentioned.
+- Graphs for the busiest port and the PoE power.
+
 ## 1.5.0
 
 - Show Master's state (needs Show Master 1.8.0): missing audio files, no audio device, audio dropouts,

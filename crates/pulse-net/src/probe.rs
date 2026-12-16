@@ -98,6 +98,18 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
             *if_index,
             port.unwrap_or(pulse_core::snmp::PORT),
         )),
+        CheckKind::SwitchPorts {
+            community,
+            gigabit,
+            max_load,
+            port,
+        } => Box::new(crate::snmp::PortsProbe::new(
+            target,
+            community,
+            pulse_core::switch::port_list(gigabit),
+            *max_load,
+            port.unwrap_or(pulse_core::snmp::PORT),
+        )),
         CheckKind::Agent {
             processes,
             min_free_gb,
