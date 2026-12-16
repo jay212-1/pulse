@@ -1,6 +1,7 @@
 //! Pulse Agent: runs on a show computer (playback, backup, FOH Mac) and
 //! tells Pulse, when asked, that the computer is alive and how it is doing:
-//! CPU, memory, free disk space, and whether named programs run.
+//! CPU, memory, free disk space, whether named programs run, and what
+//! Lantern, Maestro and Beamweave say about themselves (open show, problems).
 //!
 //! ```text
 //! pulse-agent [--port 7471] [--bind 0.0.0.0]
@@ -10,9 +11,10 @@
 //! note). It sends nothing by itself, changes nothing on the computer, and
 //! has no settings to change from the network.
 
-use pulse_core::agent::{processes_of, Process, Status};
+use pulse_core::agent::{processes_of, Process, Program, Status};
 use pulse_net::http::{serve, Answer};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -36,6 +38,43 @@ struct Snapshot {
     status: Status,
     /// Normalized names of the running programs.
     running: Vec<String>,
+}
+
+/// Where the suite's programs leave their state (`suite_status.rs` there).
+fn status_folder() -> Option<PathBuf> {
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let data = if cfg!(target_os = "macos") {
+        env("HOME")?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        env("LOCALAPPDATA")?
+    } else {
+        env("XDG_DATA_HOME").or_else(|| Some(env("HOME")?.join(".local/share")))?
+    };
+    Some(data.join("Showtime Suite").join("status"))
+}
+
+/// The programs that run right now, by their fresh files.
+fn programs(dir: &Path) -> Vec<Program> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let mut all: Vec<Program> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .take(16)
+        .filter(|p| p.metadata().is_ok_and(|m| m.len() < 64 * 1024))
+        .filter_map(|p| serde_json::from_slice(&std::fs::read(p).ok()?).ok())
+        .filter(|p: &Program| p.fresh(now))
+        .collect();
+    all.sort_by(|a, b| a.app.cmp(&b.app));
+    all
 }
 
 fn refresh(sys: &mut sysinfo::System, disks: &mut sysinfo::Disks) -> Snapshot {
@@ -85,6 +124,7 @@ fn refresh(sys: &mut sysinfo::System, disks: &mut sysinfo::Disks) -> Snapshot {
             disk_free_gb: disk.map(|d| gb(d.available_space())).unwrap_or(0.0),
             disk_total_gb: disk.map(|d| gb(d.total_space())).unwrap_or(0.0),
             processes: Vec::new(),
+            programs: status_folder().map(|d| programs(&d)).unwrap_or_default(),
         },
         running,
     }
@@ -240,6 +280,27 @@ mod tests {
             ]
         );
         assert_eq!(answer(&snap, "/x").status, 404);
+    }
+
+    #[test]
+    fn reads_the_programs_files() {
+        let dir = std::env::temp_dir().join(format!("pulse-agent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        let file = |n: &str, t: String| std::fs::write(dir.join(n), t).unwrap();
+        file(
+            "lantern.json",
+            format!(r#"{{"app":"Lantern","at":{now},"show":"Hall","live":true,"unsaved":false}}"#),
+        );
+        file("maestro.json", r#"{"app":"Maestro","at":5}"#.into());
+        file("broken.json", "{".into());
+        let p = programs(&dir);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].show.as_deref(), Some("Hall"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

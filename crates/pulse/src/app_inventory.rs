@@ -605,6 +605,9 @@ fn check_hint(k: &CheckKind) -> &'static str {
         CheckKind::Agent { .. } => {
             "Asks Pulse Agent on the computer: CPU, memory, free disk, and that the named programs run"
         }
+        CheckKind::ShowMaster { .. } => {
+            "Asks Show Master (1.8.0 or newer) whether it is ready: audio files, audio device, dropouts, link; with a main computer's address also whether both run the same show"
+        }
         CheckKind::NdiPlayer { .. } => {
             "Asks NDI Screen on the computer whether its source is on the display; choose source and display in the detail panel"
         }
@@ -717,6 +720,24 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                         }
                         ui.label(RichText::new("free disk at least").color(theme::MUTED));
                         ui.add(egui::DragValue::new(min_free_gb).range(0.0..=10_000.0).speed(0.5).suffix(" GB"));
+                    });
+                }
+                CheckKind::ShowMaster { main, port } => {
+                    ui.horizontal(|ui| {
+                        let l = ui.label(RichText::new("backup of").color(theme::MUTED));
+                        ui.add(
+                            egui::TextEdit::singleline(main)
+                                .hint_text("main computer's address, empty: none")
+                                .desired_width(220.0)
+                                .font(egui::TextStyle::Monospace),
+                        )
+                        .labelled_by(l.id)
+                        .on_hover_text("On the backup computer: both are compared (same show, same version)");
+                        ui.label(RichText::new("port").color(theme::MUTED));
+                        let mut p = port.unwrap_or(pulse_core::show_master::PORT);
+                        if ui.add(egui::DragValue::new(&mut p).range(1..=65535)).changed() {
+                            *port = (p != pulse_core::show_master::PORT).then_some(p);
+                        }
                     });
                 }
                 CheckKind::Timecode { source, rate, must_run } => timecode_form(ui, c.id, source, rate, must_run),

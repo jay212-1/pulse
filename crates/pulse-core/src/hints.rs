@@ -114,6 +114,18 @@ pub fn hints(d: &Device, last: &[Option<&ProbeResult>], nets: &[Net]) -> Vec<Str
             CheckKind::Agent { .. } if failed(r) && ping_ok && !msg.contains("not running") => say(
                 "The computer answers ping but not Pulse Agent: is the agent running there, and does its firewall allow TCP 7471?".into(),
             ),
+            CheckKind::ShowMaster { .. } if msg.contains("refused") && ping_ok => say(
+                "The computer answers ping but Show Master does not: is it running, and is its remote switched on (Setup > Remote)?".into(),
+            ),
+            CheckKind::ShowMaster { .. } if msg.contains("files missing") || msg.contains("file missing") => say(
+                "Show Master does not find audio files of its show. On a backup computer: copy the whole show folder there, the link sends only the show, not the files.".into(),
+            ),
+            CheckKind::ShowMaster { .. } if msg.contains("differs") || msg.contains("the main has") => say(
+                "Main and backup do not run the same show: open the same show on both, and check in Show Master (Setup > Remote) that the link is connected.".into(),
+            ),
+            CheckKind::ShowMaster { .. } if msg.contains("underrun") => say(
+                "Audio dropouts: use a larger audio buffer in Show Master, and close what else keeps the computer busy.".into(),
+            ),
             CheckKind::NdiPlayer { .. } if failed(r) && ping_ok && msg.contains("not running") => say(
                 "The computer answers ping but NDI Screen does not: is it running there (ndi-screen --autostart on), and does its firewall allow TCP 7472?".into(),
             ),

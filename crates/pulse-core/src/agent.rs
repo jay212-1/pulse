@@ -28,6 +28,46 @@ pub struct Status {
     /// The programs asked for, and whether one with that name runs.
     #[serde(default)]
     pub processes: Vec<Process>,
+    /// What the suite's programs on that computer say about themselves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<Program>,
+}
+
+/// The state Lantern, Maestro and Beamweave leave in a small file
+/// (`Showtime Suite/status/<program>.json`) every two seconds.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Program {
+    pub app: String,
+    pub version: String,
+    /// When it was written (unix ms).
+    pub at: u64,
+    pub show: Option<String>,
+    pub live: bool,
+    pub errors: Vec<String>,
+    pub error_count: usize,
+    pub warnings: Vec<String>,
+}
+
+impl Program {
+    /// A file older than this is from a program that no longer runs.
+    pub const FRESH_MS: u64 = 10_000;
+
+    pub fn fresh(&self, now_ms: u64) -> bool {
+        now_ms.abs_diff(self.at) <= Self::FRESH_MS
+    }
+
+    /// "Lantern: file missing: a.mov (and 2 more)"
+    fn trouble(&self) -> Option<String> {
+        let (first, n) = match self.errors.first() {
+            Some(e) => (e, self.error_count.max(self.errors.len())),
+            None => (self.warnings.first()?, self.warnings.len()),
+        };
+        Some(match n {
+            0 | 1 => format!("{}: {first}", self.app),
+            n => format!("{}: {first} (and {} more)", self.app, n - 1),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -157,6 +197,7 @@ pub fn judge(s: &Status, wanted: &[String], l: &Limits) -> (Outcome, String) {
     if mem > l.max_mem_percent {
         warn.push(format!("memory {mem:.0} % used"));
     }
+    warn.extend(s.programs.iter().filter_map(Program::trouble));
     if !warn.is_empty() {
         return (
             Outcome::Degraded,
@@ -176,10 +217,18 @@ pub fn judge(s: &Status, wanted: &[String], l: &Limits) -> (Outcome, String) {
     } else {
         String::new()
     };
+    let programs: String = s
+        .programs
+        .iter()
+        .filter_map(|p| {
+            let live = if p.live { " (live)" } else { "" };
+            Some(format!(", {}: {}{live}", p.app, p.show.as_ref()?))
+        })
+        .collect();
     (
         Outcome::Ok,
         format!(
-            "{} answers: CPU {:.0} %, {:.0} GB free{running}",
+            "{} answers: CPU {:.0} %, {:.0} GB free{running}{programs}",
             s.host, s.cpu_percent, s.disk_free_gb
         ),
     )
@@ -205,6 +254,7 @@ mod tests {
                 name: "Show Master".into(),
                 running: true,
             }],
+            programs: Vec::new(),
         }
     }
 
@@ -235,6 +285,28 @@ mod tests {
         let (o, m) = judge(&full, &[], &l);
         assert_eq!(o, Outcome::Degraded);
         assert_eq!(m, "playback-1: only 2.0 GB free on the disk, CPU at 97 %");
+    }
+
+    #[test]
+    fn programs_say_what_is_wrong() {
+        let mut s = st();
+        s.programs.push(Program {
+            app: "Lantern".into(),
+            at: 100_000,
+            show: Some("Hall".into()),
+            live: true,
+            ..Program::default()
+        });
+        let l = Limits::default();
+        let (o, m) = judge(&s, &[], &l);
+        assert_eq!(o, Outcome::Ok);
+        assert!(m.ends_with(", Lantern: Hall (live)"), "{m}");
+        s.programs[0].errors = vec!["file missing: a.mov".into()];
+        s.programs[0].error_count = 3;
+        let (o, m) = judge(&s, &[], &l);
+        assert_eq!(o, Outcome::Degraded);
+        assert_eq!(m, "playback-1: Lantern: file missing: a.mov (and 2 more)");
+        assert!(s.programs[0].fresh(105_000) && !s.programs[0].fresh(111_000));
     }
 
     #[test]

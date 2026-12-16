@@ -27,6 +27,7 @@ pub mod profile;
 pub mod recording;
 pub mod report;
 pub mod sacn;
+pub mod show_master;
 pub mod snmp;
 pub mod status;
 pub mod timecode;

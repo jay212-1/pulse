@@ -67,7 +67,8 @@ Der Ping-Sweep über das ganze Subnetz startet erst, wenn du `Start sweep` klick
 | grandMA3 (Art-Net) | Ping, Antwort auf ArtPoll und Universum 0 (mindestens 20 Bilder pro Sekunde) |
 | Lighting desk (sACN) | Ping und sACN-Universum 1 (Bildrate, Priorität) |
 | Tablet on Wi-Fi | Ping mit WLAN-Grenzen (mehr Verzögerung erlaubt, Verluste zählen) |
-| Show Master computer | Ping und der Web-Port 7400 |
+| Show Master computer | Ping und der Zustand von Show Master (Audiodateien, Audiogerät, Aussetzer, Verbindung zum Backup) |
+| Show Master backup computer | wie oben, dazu der Vergleich mit dem Hauptrechner |
 | Lantern computer | Ping und die Lantern-Ankündigung (mDNS) |
 | Network switch | Ping |
 | Managed switch (SNMP) | Ping und Antwort auf SNMP v2c; mit eingetragenem Port auch dessen Zustand und Fehlerzähler |
@@ -104,6 +105,20 @@ Für `Managed switch (SNMP)` im Switch SNMP v2c zum Lesen einschalten, die Commu
 und die Port-Nummer (ifIndex) im Inventar eintragen. Manche Switches antworten nur bestimmten
 Absendern; dann den Pulse-Rechner dort erlauben. Pulse liest nur, es setzt nichts.
 
+### Show Master, Haupt- und Backup-Rechner
+
+Ab Show Master 1.8.0 sagt das Programm Pulse, wie es ihm geht. Dafür muss in Show Master unter
+`Setup` › `Remote` der Fernzugriff an sein; eine PIN braucht Pulse nicht.
+
+- **Rot bzw. gelb** wird es bei fehlenden Audiodateien, ohne Audiogerät, bei Aussetzern (eine Minute lang),
+  Fehlern aus dem Pre-flight und wenn die Verbindung zwischen Haupt- und Backup-Rechner fehlt.
+- **Backup-Rechner:** Preset `Show Master backup computer`, dann im Inventar bei `backup of` die Adresse des
+  Hauptrechners eintragen. Pulse fragt beide und meldet, wenn die Show oder die Version abweicht, das
+  Backup nicht als Backup eingerichtet ist oder ihm Dateien fehlen.
+- Audiogerät und Fernsteuerungs-Einstellungen zählen nicht zum Vergleich, sie dürfen verschieden sein.
+- In Profilen von früher steht noch `TCP 7400`. Das läuft weiter; die neue Prüfung fügst du im Inventar
+  mit `Show Master` hinzu.
+
 ### Timecode
 
 Pulse hört den Timecode mit und prüft Framerate, Geschwindigkeit, Aussetzer und Sprünge.
@@ -129,6 +144,10 @@ es dem Rechner geht: CPU, Speicher, freier Plattenplatz und ob die Show-Programm
    fragt, bitte erlauben). Er hört auf TCP 7471.
 3. In Pulse das Gerät mit dem Preset `Show computer with Pulse Agent` anlegen, die Adresse und die
    Programme eintragen, die laufen müssen (z. B. `QLab, Ableton Live`).
+
+Lantern, Maestro und Beamweave (ab 1.2.0) sagen dem Agent auf demselben Rechner außerdem, welche Show
+offen ist, ob sie live läuft und was gerade nicht geht, zum Beispiel eine fehlende Datei. Das Gerät wird
+dann gelb. Der Agent muss dafür unter demselben Benutzer laufen wie die Programme.
 
 Läuft ein Programm nicht oder antwortet der Agent nicht, wird das Gerät rot. Wird die Platte voll
 (Standard: unter 5 GB frei), ist die CPU dauerhaft ausgelastet oder der Speicher knapp, wird es gelb.

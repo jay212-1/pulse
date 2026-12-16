@@ -51,6 +51,7 @@ fn metrics(c: &Check) -> Vec<(Metric, Option<(f64, bool)>)> {
         CheckKind::Console { .. }
         | CheckKind::Snmp { .. }
         | CheckKind::Agent { .. }
+        | CheckKind::ShowMaster { .. }
         | CheckKind::NdiPlayer { .. } => {
             vec![(Metric::AnswerMs, None)]
         }

@@ -22,7 +22,7 @@ pub fn specs() -> Vec<Spec> {
                 firmware: "4.06".into(),
             },
         ),
-        Spec::new("Show Master Mac", Kind::Tcp),
+        Spec::new("Show Master Mac", Kind::ShowMaster),
         Spec::new(
             "Stagebox SL",
             Kind::Announce {
@@ -154,8 +154,8 @@ pub fn profile(sim: &Sim) -> Profile {
     );
     if let Some(d) = p.device_mut(sm) {
         for c in &mut d.checks {
-            if let CheckKind::Tcp { port: pt } = &mut c.kind {
-                *pt = port("Show Master Mac");
+            if let CheckKind::ShowMaster { port: pt, .. } = &mut c.kind {
+                *pt = Some(port("Show Master Mac"));
                 // Show Master not answering is as bad as the computer being gone.
                 c.critical = true;
             }

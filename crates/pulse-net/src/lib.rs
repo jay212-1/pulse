@@ -25,6 +25,7 @@ pub mod player;
 pub mod probe;
 pub mod recorder;
 pub mod sacn;
+pub mod show_master;
 pub mod snmp;
 pub mod status_page;
 pub mod timecode;

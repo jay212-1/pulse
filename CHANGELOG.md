@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- Show Master's state (needs Show Master 1.8.0): missing audio files, no audio device, audio dropouts,
+  pre-flight errors, cues with an error, the main/backup link. New check "Show Master", now part of the
+  preset "Show Master computer".
+- Main and backup computer compared: the new preset "Show Master backup computer" (or "backup of" in the
+  check) asks both and says when the backup has another show, another version, is not linked, or lacks files.
+- Pulse Agent also passes on what Lantern, Maestro and Beamweave (1.2.0 each) say about themselves: the open
+  show, whether it is live, and what does not work, such as a missing file.
+
 ## 1.4.0
 
 - Show history: Pulse records every show of a saved profile (status changes, events, and all measurements as

@@ -58,6 +58,8 @@ pub enum Kind {
     /// A managed switch answering SNMP v2c (community "public"). Closed: its
     /// first port goes down; errors: [`Sim::add_errors`].
     Switch { name: String, ports: Vec<String> },
+    /// Show Master telling its state. Closed or down: refused.
+    ShowMaster,
     /// Pulse Agent on a show computer running `processes`. Closed: the first
     /// of them stops.
     Agent {
@@ -611,10 +613,25 @@ fn spawn_device(
             h.spawn(agent_service(first, port, fault, host, processes));
             Ok(port)
         }
+        Kind::ShowMaster => {
+            let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+            let port = l.local_addr()?.port();
+            l.set_nonblocking(true)?;
+            let first = tokio::net::TcpListener::from_std(l)?;
+            h.spawn(http_service(first, port, fault, true, |_, _| {
+                SHOW_MASTER.to_string()
+            }));
+            Ok(port)
+        }
     }
 }
 
-/// A simulated Pulse Agent; down = refused.
+/// What the simulated Show Master says.
+const SHOW_MASTER: &str = r#"{"app":"show-master","version":"1.8.0","mode":"live","saved":true,
+"show_hash":"5ca1ab1e0000","show":"Demo show","cues":42,"missing_files":0,"errors":0,"cue_errors":0,
+"audio":{"silent":false,"device":"Simulated","underruns":0},"link":{"role":"off"}}"#;
+
+/// A simulated Pulse Agent; down = refused, closed = its first program stopped.
 async fn agent_service(
     first: tokio::net::TcpListener,
     port: u16,
@@ -622,10 +639,51 @@ async fn agent_service(
     host: String,
     processes: Vec<String>,
 ) {
-    let mut l = Some(first);
     let started = std::time::Instant::now();
+    http_service(first, port, fault, false, move |path, stopped| {
+        let st = pulse_core::agent::Status {
+            agent: "pulse-agent".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            host: host.clone(),
+            os: "simulated".into(),
+            uptime_s: started.elapsed().as_secs() + 7200,
+            cpu_percent: 14.0,
+            mem_used_mb: 6100,
+            mem_total_mb: 16384,
+            disk_free_gb: 212.0,
+            disk_total_gb: 500.0,
+            processes: pulse_core::agent::processes_of(path)
+                .into_iter()
+                .map(|name| {
+                    let i = processes.iter().position(|p| p.eq_ignore_ascii_case(&name));
+                    let running = match i {
+                        Some(0) => !stopped,
+                        Some(_) => true,
+                        None => false,
+                    };
+                    pulse_core::agent::Process { name, running }
+                })
+                .collect(),
+            programs: Vec::new(),
+        };
+        serde_json::to_string(&st).unwrap_or_default()
+    })
+    .await;
+}
+
+/// Answers every request with `answer(path, closed)`; down (or closed, if
+/// that refuses, too) = no listener.
+async fn http_service(
+    first: tokio::net::TcpListener,
+    port: u16,
+    fault: Arc<Fault>,
+    closed_refuses: bool,
+    answer: impl Fn(&str, bool) -> String,
+) {
+    let mut l = Some(first);
     loop {
-        let off = fault.down.load(Ordering::Relaxed);
+        let closed = fault.closed.load(Ordering::Relaxed);
+        let off = fault.down.load(Ordering::Relaxed) || (closed && closed_refuses);
         match (&l, off) {
             (Some(_), true) => l = None,
             (None, false) => {
@@ -647,32 +705,7 @@ async fn agent_service(
         let Some((_, path)) = pulse_net::http::read_request(&mut s).await else {
             continue;
         };
-        let stopped = fault.closed.load(Ordering::Relaxed);
-        let st = pulse_core::agent::Status {
-            agent: "pulse-agent".into(),
-            version: env!("CARGO_PKG_VERSION").into(),
-            host: host.clone(),
-            os: "simulated".into(),
-            uptime_s: started.elapsed().as_secs() + 7200,
-            cpu_percent: 14.0,
-            mem_used_mb: 6100,
-            mem_total_mb: 16384,
-            disk_free_gb: 212.0,
-            disk_total_gb: 500.0,
-            processes: pulse_core::agent::processes_of(&path)
-                .into_iter()
-                .map(|name| {
-                    let i = processes.iter().position(|p| p.eq_ignore_ascii_case(&name));
-                    let running = match i {
-                        Some(0) => !stopped,
-                        Some(_) => true,
-                        None => false,
-                    };
-                    pulse_core::agent::Process { name, running }
-                })
-                .collect(),
-        };
-        let body = serde_json::to_string(&st).unwrap_or_default();
+        let body = answer(&path, closed);
         pulse_net::http::respond(&mut s, 200, "application/json", body.as_bytes()).await;
     }
 }

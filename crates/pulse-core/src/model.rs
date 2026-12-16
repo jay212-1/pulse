@@ -155,6 +155,16 @@ pub enum CheckKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
     },
+    /// Show Master on a computer is ready: files there, audio open, no
+    /// dropouts, linked to its backup.
+    ShowMaster {
+        /// On a backup computer: the main computer's address. Both are then
+        /// compared (same show, same version).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        main: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
     /// NDI Screen on a computer answers and shows its source on the display.
     NdiPlayer {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,6 +202,10 @@ impl CheckKind {
             CheckKind::Snmp { if_index: 0, .. } => "SNMP".into(),
             CheckKind::Snmp { if_index, .. } => format!("SNMP port {if_index}"),
             CheckKind::Agent { .. } => "Agent".into(),
+            CheckKind::ShowMaster { main, .. } if main.trim().is_empty() => {
+                "Show Master state".into()
+            }
+            CheckKind::ShowMaster { .. } => "Backup = main".into(),
             CheckKind::NdiPlayer { .. } => "NDI player".into(),
             CheckKind::Timecode { source, .. } => format!("Timecode {}", source.label()),
         }
@@ -209,6 +223,8 @@ impl CheckKind {
     pub fn default_timeout_ms(&self) -> u32 {
         match self {
             CheckKind::Ping => 1000,
+            // It looks for its files on the disk first.
+            CheckKind::ShowMaster { .. } => 3000,
             _ => 1500,
         }
     }
@@ -262,6 +278,10 @@ impl CheckKind {
                 min_free_gb: 5.0,
                 port: None,
             },
+            CheckKind::ShowMaster {
+                main: String::new(),
+                port: None,
+            },
             CheckKind::NdiPlayer { port: None },
             CheckKind::Timecode {
                 source: crate::timecode::Source::Mtc { port: None },
@@ -284,6 +304,7 @@ impl CheckKind {
             CheckKind::SacnUniverse { .. } => "sACN universe",
             CheckKind::Snmp { .. } => "SNMP switch",
             CheckKind::Agent { .. } => "Pulse Agent",
+            CheckKind::ShowMaster { .. } => "Show Master",
             CheckKind::NdiPlayer { .. } => "NDI player",
             CheckKind::Timecode { .. } => "Timecode",
         }

@@ -28,6 +28,8 @@ pub enum Preset {
     SacnSender,
     TabletWifi,
     ShowMaster,
+    /// The backup computer of a Show Master: compared with the main one.
+    ShowMasterBackup,
     Lantern,
     Switch,
     /// A managed switch that answers SNMP.
@@ -46,7 +48,7 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Preset; 22] = [
+    pub const ALL: [Preset; 23] = [
         Preset::X32,
         Preset::XAir,
         Preset::Wing,
@@ -60,6 +62,7 @@ impl Preset {
         Preset::SacnSender,
         Preset::TabletWifi,
         Preset::ShowMaster,
+        Preset::ShowMasterBackup,
         Preset::Lantern,
         Preset::Switch,
         Preset::ManagedSwitch,
@@ -86,6 +89,7 @@ impl Preset {
             Preset::GrandMa3 => "grandMA3 (Art-Net)",
             Preset::TabletWifi => "Tablet on Wi-Fi",
             Preset::ShowMaster => "Show Master computer",
+            Preset::ShowMasterBackup => "Show Master backup computer",
             Preset::Lantern => "Lantern computer",
             Preset::Switch => "Network switch",
             Preset::ManagedSwitch => "Managed switch (SNMP)",
@@ -119,7 +123,8 @@ impl Preset {
             Preset::TimecodeMtc => "Ping, and the MIDI timecode of its RTP-MIDI session: frame rate, dropouts, jumps. Set \"must run\" if it may never stop.",
             Preset::TimecodeLtc => "LTC on an audio input of this computer: frame rate, dropouts, jumps. Choose the input in the inventory; no address needed.",
             Preset::TabletWifi => "Ping with Wi-Fi limits (more latency allowed, loss matters).",
-            Preset::ShowMaster => "Ping, and the Show Master web port 7400.",
+            Preset::ShowMaster => "Ping, and Show Master's own state (from 1.8.0 on): audio files there, audio device open, dropouts, pre-flight errors, link to the backup.",
+            Preset::ShowMasterBackup => "Like the Show Master computer, and compared with the main one: same show, same version, linked. Enter the main computer's address in the inventory.",
             Preset::Lantern => "Ping, and the Lantern announcement (mDNS).",
             Preset::Switch | Preset::AccessPoint | Preset::Generic => "Ping.",
         }
@@ -137,7 +142,10 @@ impl Preset {
             Preset::AgentComputer => DeviceKind::Computer,
             Preset::NdiPlayer => DeviceKind::NdiPlayer,
             Preset::TabletWifi => DeviceKind::Tablet,
-            Preset::ShowMaster | Preset::Lantern | Preset::TimecodeMtc => DeviceKind::Computer,
+            Preset::ShowMaster
+            | Preset::ShowMasterBackup
+            | Preset::Lantern
+            | Preset::TimecodeMtc => DeviceKind::Computer,
             Preset::TimecodeLtc => DeviceKind::Other,
             Preset::Switch => DeviceKind::Switch,
             Preset::AccessPoint => DeviceKind::AccessPoint,
@@ -162,6 +170,7 @@ impl Preset {
             Preset::TimecodeLtc => "LTC",
             Preset::TabletWifi => "Tablet",
             Preset::ShowMaster => "Show Master",
+            Preset::ShowMasterBackup => "Show Master backup",
             Preset::Lantern => "Lantern",
             Preset::Switch => "Switch",
             Preset::AccessPoint => "Access point",
@@ -232,7 +241,10 @@ impl Preset {
                 rate: None,
                 must_run: false,
             }],
-            Preset::ShowMaster => vec![CheckKind::Tcp { port: 7400 }],
+            Preset::ShowMaster | Preset::ShowMasterBackup => vec![CheckKind::ShowMaster {
+                main: String::new(),
+                port: None,
+            }],
             Preset::Lantern => vec![CheckKind::Mdns {
                 service: LANTERN_SERVICE.into(),
                 instance: String::new(),

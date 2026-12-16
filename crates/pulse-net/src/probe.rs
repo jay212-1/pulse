@@ -108,6 +108,11 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
             *min_free_gb,
             port.unwrap_or(pulse_core::agent::PORT),
         )),
+        CheckKind::ShowMaster { main, port } => Box::new(crate::show_master::ShowMasterProbe::new(
+            target,
+            port.unwrap_or(pulse_core::show_master::PORT),
+            main,
+        )),
         CheckKind::NdiPlayer { port } => Box::new(crate::player::PlayerProbe::new(
             target,
             port.unwrap_or(pulse_core::player::PORT),
