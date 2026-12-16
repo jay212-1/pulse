@@ -65,3 +65,4 @@
 - 2026-12-16: Haupt/Backup-Vergleich ist eine Prüfung am Backup-Gerät mit der Adresse des Hauptrechners. Antwortet der Hauptrechner nicht, wird das Backup gelb statt grün, denn dann ist nichts verglichen.
 - 2026-12-16: Abhängigkeiten ändern nur, was als Grund gemeldet wird, nicht Zustand, Zähler oder Ampelfarbe. Schuld ist der oberste Switch, der ohne funktionierendes Gerät dazwischen ausgefallen ist; ein quittierter verdeckt nichts, Kreise werden ignoriert.
 - 2026-12-16: Alle Ports per GETBULK statt einzeln (48 Ports in rund 14 Paketen alle 10 s). GETBULK ist wie GET nur eine Abfrage, SET gibt es in Pulse weiterhin nicht.
+- 2026-12-16: PJLink statt Epsons eigenem Protokoll (ESC/VP.net): gilt für fast alle Marken. Nur Fragen, kein Einschalten. MD5 für die Anmeldung ist selbst geschrieben (40 Zeilen, mit den RFC-Beispielen getestet), damit keine Abhängigkeit dazukommt.

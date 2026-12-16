@@ -62,6 +62,7 @@ fn metrics(c: &Check) -> Vec<(Metric, Option<(f64, bool)>)> {
             (Metric::LoadPct, Some((*max_load, true))),
             (Metric::PoeWatts, None),
         ],
+        CheckKind::PjLink { .. } => vec![(Metric::AnswerMs, None), (Metric::LampHours, None)],
         CheckKind::Timecode { .. } => vec![(Metric::Fps, None)],
         _ => Vec::new(),
     }

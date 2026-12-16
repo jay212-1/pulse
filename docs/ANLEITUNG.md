@@ -74,6 +74,7 @@ Der Ping-Sweep über das ganze Subnetz startet erst, wenn du `Start sweep` klick
 | Managed switch (SNMP) | Ping und über SNMP v2c alle Ports: Last, Tempo, Fehler, PoE |
 | Show computer with Pulse Agent | Rechnerzustand und laufende Programme über den Agent |
 | NDI Screen (NDI on a display) | Ping und NDI Screen: ist das Bild auf dem Display? Quelle und Display wählt man im Detail-Panel |
+| Projector (Epson and others, PJLink) | Ping und über PJLink: an oder Standby, Störungen, Lampenstunden, Eingang |
 | Wi-Fi access point, Other device | Ping |
 
 Jede Prüfung lässt sich im Inventar anpassen (Port, Universum, Grenzwerte), dazu pro Gerät das Interface.
@@ -136,6 +137,19 @@ Ab Show Master 1.8.0 sagt das Programm Pulse, wie es ihm geht. Dafür muss in Sh
 - Audiogerät und Fernsteuerungs-Einstellungen zählen nicht zum Vergleich, sie dürfen verschieden sein.
 - In Profilen von früher steht noch `TCP 7400`. Das läuft weiter; die neue Prüfung fügst du im Inventar
   mit `Show Master` hinzu.
+
+### Beamer (Epson und andere)
+
+Epson-Beamer mit Netzwerkanschluss sprechen in der Regel PJLink, viele andere Marken auch. Pulse fragt nur ab,
+es schaltet nichts.
+
+1. Im Netzwerkmenü des Beamers PJLink einschalten. Ist dort ein PJLink-Passwort gesetzt, trägst du es in
+   Pulse im Inventar ein. Es steht dann im Klartext im Profil.
+2. Damit der Beamer auch im Standby antwortet, muss sein Standby-Modus das Netzwerk anlassen.
+3. `must be on` einschalten, wenn Standby während der Show ein Problem ist. Sonst steht nur `in standby` da.
+
+Störungen (Lampe, Temperatur, Lüfter, Filter, Abdeckung) melden sich immer. Ein stummgeschaltetes Bild
+(`picture muted`) steht nur im Text.
 
 ### Timecode
 

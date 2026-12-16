@@ -489,9 +489,12 @@ impl App {
 
 /// What devices can be behind of.
 fn switches(p: &Profile) -> impl Iterator<Item = &Device> {
-    p.devices
-        .iter()
-        .filter(|d| matches!(d.kind, DeviceKind::Switch | DeviceKind::AccessPoint))
+    p.devices.iter().filter(|d| {
+        matches!(
+            d.kind,
+            DeviceKind::Switch | DeviceKind::AccessPoint | DeviceKind::Router
+        )
+    })
 }
 
 /// The fields of one device.
@@ -649,6 +652,9 @@ fn check_hint(k: &CheckKind) -> &'static str {
         CheckKind::NdiPlayer { .. } => {
             "Asks NDI Screen on the computer whether its source is on the display; choose source and display in the detail panel"
         }
+        CheckKind::PjLink { .. } => {
+            "Asks the projector over PJLink (read-only): on or standby, faults, lamp hours, input"
+        }
         CheckKind::Timecode { .. } => {
             "Listens to MTC (joins the RTP-MIDI session at the device's address) or LTC on an audio input: frame rate, dropouts, jumps"
         }
@@ -790,6 +796,16 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                         if ui.add(egui::DragValue::new(&mut p).range(1..=65535)).changed() {
                             *port = (p != pulse_core::show_master::PORT).then_some(p);
                         }
+                    });
+                }
+                CheckKind::PjLink { password, must_be_on, .. } => {
+                    ui.horizontal(|ui| {
+                        let l = ui.label(RichText::new("password").color(theme::MUTED));
+                        ui.add(egui::TextEdit::singleline(password).password(true).hint_text("empty: none").desired_width(140.0))
+                            .labelled_by(l.id)
+                            .on_hover_text("The projector's PJLink password. It is saved in the profile as plain text.");
+                        ui.checkbox(must_be_on, "must be on")
+                            .on_hover_text("Standby is a failure. Off: it just says \"in standby\"");
                     });
                 }
                 CheckKind::Timecode { source, rate, must_run } => timecode_form(ui, c.id, source, rate, must_run),

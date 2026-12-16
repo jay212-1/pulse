@@ -129,6 +129,16 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
             target,
             port.unwrap_or(pulse_core::player::PORT),
         )),
+        CheckKind::PjLink {
+            password,
+            must_be_on,
+            port,
+        } => Box::new(crate::pjlink::PjLinkProbe::new(
+            target,
+            password,
+            port.unwrap_or(pulse_core::pjlink::PORT),
+            *must_be_on,
+        )),
         CheckKind::Timecode {
             source,
             rate,

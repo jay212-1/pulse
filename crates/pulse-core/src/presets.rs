@@ -39,6 +39,8 @@ pub enum Preset {
     AgentComputer,
     /// A computer with NDI Screen: an NDI source on its display.
     NdiPlayer,
+    /// A projector that speaks PJLink (Epson and most others).
+    Projector,
     /// A computer that sends MIDI timecode over RTP-MIDI (Show Master).
     TimecodeMtc,
     /// LTC on an audio input of this computer (no address, no ping).
@@ -48,7 +50,7 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub const ALL: [Preset; 23] = [
+    pub const ALL: [Preset; 24] = [
         Preset::X32,
         Preset::XAir,
         Preset::Wing,
@@ -69,6 +71,7 @@ impl Preset {
         Preset::AccessPoint,
         Preset::AgentComputer,
         Preset::NdiPlayer,
+        Preset::Projector,
         Preset::TimecodeMtc,
         Preset::TimecodeLtc,
         Preset::Generic,
@@ -95,6 +98,7 @@ impl Preset {
             Preset::ManagedSwitch => "Managed switch (SNMP)",
             Preset::AgentComputer => "Show computer with Pulse Agent",
             Preset::NdiPlayer => "NDI Screen (NDI on a display)",
+            Preset::Projector => "Projector (Epson and others, PJLink)",
             Preset::TimecodeMtc => "Timecode: MTC over the network",
             Preset::TimecodeLtc => "Timecode: LTC on an audio input",
             Preset::AccessPoint => "Wi-Fi access point",
@@ -120,6 +124,7 @@ impl Preset {
             Preset::ManagedSwitch => "Ping, and over SNMP (read-only, community \"public\") all ports: load, speed, errors, PoE. Enter the ports that must have 1 Gbit/s.",
             Preset::AgentComputer => "Ping, and Pulse Agent on the computer: CPU, memory, free disk, programs that must run.",
             Preset::NdiPlayer => "Ping, and NDI Screen on the computer: the picture is on the display. Choose the source and display in the device's detail panel.",
+            Preset::Projector => "Ping, and over PJLink (read-only): on or standby, faults (lamp, temperature, filter), lamp hours, input. Set \"must be on\" if standby is a problem.",
             Preset::TimecodeMtc => "Ping, and the MIDI timecode of its RTP-MIDI session: frame rate, dropouts, jumps. Set \"must run\" if it may never stop.",
             Preset::TimecodeLtc => "LTC on an audio input of this computer: frame rate, dropouts, jumps. Choose the input in the inventory; no address needed.",
             Preset::TabletWifi => "Ping with Wi-Fi limits (more latency allowed, loss matters).",
@@ -141,6 +146,7 @@ impl Preset {
             Preset::ManagedSwitch => DeviceKind::Switch,
             Preset::AgentComputer => DeviceKind::Computer,
             Preset::NdiPlayer => DeviceKind::NdiPlayer,
+            Preset::Projector => DeviceKind::Projector,
             Preset::TabletWifi => DeviceKind::Tablet,
             Preset::ShowMaster
             | Preset::ShowMasterBackup
@@ -166,6 +172,7 @@ impl Preset {
             Preset::ManagedSwitch => "Switch",
             Preset::AgentComputer => "Show computer",
             Preset::NdiPlayer => "NDI screen",
+            Preset::Projector => "Projector",
             Preset::TimecodeMtc => "Timecode",
             Preset::TimecodeLtc => "LTC",
             Preset::TabletWifi => "Tablet",
@@ -236,6 +243,11 @@ impl Preset {
                 port: None,
             }],
             Preset::NdiPlayer => vec![CheckKind::NdiPlayer { port: None }],
+            Preset::Projector => vec![CheckKind::PjLink {
+                password: String::new(),
+                must_be_on: false,
+                port: None,
+            }],
             Preset::TimecodeMtc => vec![CheckKind::Timecode {
                 source: Source::Mtc { port: None },
                 rate: None,

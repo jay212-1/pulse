@@ -46,6 +46,7 @@ pub enum DeviceKind {
     NdiSource,
     /// A computer that shows an NDI source on a display (NDI Screen).
     NdiPlayer,
+    Projector,
     ArtNetNode,
     Tablet,
     Computer,
@@ -57,11 +58,12 @@ pub enum DeviceKind {
 }
 
 impl DeviceKind {
-    pub const ALL: [DeviceKind; 11] = [
+    pub const ALL: [DeviceKind; 12] = [
         DeviceKind::Console,
         DeviceKind::Stagebox,
         DeviceKind::NdiSource,
         DeviceKind::NdiPlayer,
+        DeviceKind::Projector,
         DeviceKind::ArtNetNode,
         DeviceKind::Tablet,
         DeviceKind::Computer,
@@ -76,6 +78,7 @@ impl DeviceKind {
             DeviceKind::Stagebox => "Stagebox",
             DeviceKind::NdiSource => "NDI source",
             DeviceKind::NdiPlayer => "NDI player",
+            DeviceKind::Projector => "Projector",
             DeviceKind::ArtNetNode => "Art-Net node",
             DeviceKind::Tablet => "Tablet",
             DeviceKind::Computer => "Computer",
@@ -90,7 +93,7 @@ impl DeviceKind {
         match self {
             DeviceKind::Console => "FOH",
             DeviceKind::Stagebox => "Stage",
-            DeviceKind::NdiSource | DeviceKind::NdiPlayer => "Video",
+            DeviceKind::NdiSource | DeviceKind::NdiPlayer | DeviceKind::Projector => "Video",
             DeviceKind::ArtNetNode => "Light",
             DeviceKind::Tablet => "FOH",
             DeviceKind::Computer => "Backup",
@@ -182,6 +185,17 @@ pub enum CheckKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
     },
+    /// A projector answers PJLink: on, no faults.
+    PjLink {
+        /// Empty: the projector has none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        password: String,
+        /// Standby is a failure (otherwise it just says "in standby").
+        #[serde(default)]
+        must_be_on: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
     /// Timecode arrives, at the right rate and without dropouts.
     Timecode {
         source: crate::timecode::Source,
@@ -224,6 +238,7 @@ impl CheckKind {
             }
             CheckKind::ShowMaster { .. } => "Backup = main".into(),
             CheckKind::NdiPlayer { .. } => "NDI player".into(),
+            CheckKind::PjLink { .. } => "PJLink".into(),
             CheckKind::Timecode { source, .. } => format!("Timecode {}", source.label()),
         }
     }
@@ -234,7 +249,7 @@ impl CheckKind {
             CheckKind::ArtNetUniverse { .. } | CheckKind::SacnUniverse { .. } => 1.0,
             CheckKind::Interface { .. } => 2.0,
             CheckKind::Timecode { .. } => 1.0,
-            CheckKind::SwitchPorts { .. } => 10.0,
+            CheckKind::SwitchPorts { .. } | CheckKind::PjLink { .. } => 10.0,
             _ => 5.0,
         }
     }
@@ -243,6 +258,8 @@ impl CheckKind {
             CheckKind::Ping => 1000,
             // It looks for its files on the disk first.
             CheckKind::ShowMaster { .. } => 3000,
+            // Projectors take their time.
+            CheckKind::PjLink { .. } => 2500,
             // Several questions one after the other.
             CheckKind::SwitchPorts { .. } => 5000,
             _ => 1500,
@@ -309,6 +326,11 @@ impl CheckKind {
                 port: None,
             },
             CheckKind::NdiPlayer { port: None },
+            CheckKind::PjLink {
+                password: String::new(),
+                must_be_on: false,
+                port: None,
+            },
             CheckKind::Timecode {
                 source: crate::timecode::Source::Mtc { port: None },
                 rate: None,
@@ -333,6 +355,7 @@ impl CheckKind {
             CheckKind::Agent { .. } => "Pulse Agent",
             CheckKind::ShowMaster { .. } => "Show Master",
             CheckKind::NdiPlayer { .. } => "NDI player",
+            CheckKind::PjLink { .. } => "PJLink projector",
             CheckKind::Timecode { .. } => "Timecode",
         }
     }

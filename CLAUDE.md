@@ -77,6 +77,12 @@ Showtime Suite installs, updates and starts the others; its catalog is `showtime
   Art-Net node and sender, TCP services, announcements injected into Pulse's findings (never on
   the real network), faults and scenarios. `demo.rs` is the demo venue. `tests/sim.rs` has the
   integration tests and the ignored load measurement for `docs/netzlast.md`.
+- Since 1.3: `timecode.rs` (core and net: MTC/LTC in; `crates/sm-timecode`, `sm-rtpmidi` are copies from
+  Show Master), `recording.rs` (core: format) / `recorder.rs` (net: writer thread) / `app_history.rs` (the
+  show history), `show_master.rs` (core and net: its health answer, main/backup compared), `switch.rs` (core:
+  all ports over GETBULK), `pjlink.rs` (core and net: projectors). `Device.behind` and `Engine::culprit`
+  fold outages into the switch's reason. Pulse Agent reads the files Lantern, Maestro and Beamweave write
+  with their `suite_status.rs` (the same file in all three).
 - `install-mac.sh`, `install.sh`, `release.sh`, `packaging/` (`macos/build-dmg.sh` also zips the
   agent, `build-on-linux.sh` builds Linux and Windows with the agent, `windows/pulse.iss`,
   `linux/pulse.desktop`, `agent/README.txt`) – as in Blueprint. The agent's package names must not

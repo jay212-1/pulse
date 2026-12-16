@@ -144,6 +144,12 @@ pub fn hints(d: &Device, last: &[Option<&ProbeResult>], nets: &[Net]) -> Vec<Str
             CheckKind::NdiPlayer { .. } if msg.contains("not found on the network") => say(
                 "The player does not see the source: is the sender running, and are both in the same network and NDI group? Multicast/mDNS problems hide NDI sources too.".into(),
             ),
+            CheckKind::PjLink { .. } if msg.contains("password") => say(
+                "Enter the projector's PJLink password in the inventory (Epson: Network menu, PJLink password; it is not the web control password).".into(),
+            ),
+            CheckKind::PjLink { .. } if failed(r) && ping_ok && msg.contains("pjlink:") => say(
+                "The projector answers ping but not PJLink: switch PJLink on in its network menu. Some projectors only answer in standby when their standby mode keeps the network on.".into(),
+            ),
             CheckKind::Timecode { .. } if msg.contains("rtp-midi") => say(
                 "Pulse joins the RTP-MIDI session at this address: is RTP-MIDI on there (Show Master: Setup > MIDI), is the port right, and does its firewall allow UDP 5004 and 5005?".into(),
             ),

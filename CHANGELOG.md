@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+
+- Projectors over PJLink (Epson and most other makes with a network port): on, standby, warming up or cooling
+  down, faults (fan, lamp, temperature, cover, filter), lamp hours, input and a muted picture. New check
+  "PJLink projector", device kind "Projector" and preset "Projector (Epson and others, PJLink)". With "must be
+  on" standby is a failure. Pulse only asks; it never switches a projector.
+- PJLink passwords are supported. They are saved in the profile as plain text, like SNMP communities.
+
 ## 1.6.0
 
 - Devices can be "behind" a switch or access point (inventory, also for several devices at once). When the

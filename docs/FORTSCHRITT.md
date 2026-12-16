@@ -55,3 +55,4 @@
 - 1.4.0 Show-Verlauf (Aufnahme und Zeitachse). Offen: eine echte Show lang mitlaufen lassen und Dateigröße ansehen (geschätzt rund 5 MB für 40 Geräte und 6 Stunden).
 - 1.5.0 Zustand von Show Master, Lantern, Maestro und Beamweave; Haupt- und Backup-Vergleich. Offen: mit zwei echten Rechnern prüfen.
 - 1.6.0 Switches: Abhängigkeiten, alle Ports, PoE. Offen: an einem echten Switch prüfen (nur gegen den Simulator getestet).
+- 1.7.0 Beamer über PJLink. Offen: an einem echten Epson-Beamer prüfen.
