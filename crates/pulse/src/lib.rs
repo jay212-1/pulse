@@ -6,6 +6,7 @@ pub mod app;
 mod app_detail;
 pub mod app_diagnose;
 pub mod app_discovery;
+pub mod app_history;
 pub mod app_inventory;
 mod app_log;
 pub mod app_monitor;

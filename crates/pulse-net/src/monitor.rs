@@ -125,6 +125,8 @@ pub struct Shared {
     pub load: Load,
     /// Checks running right now.
     pub running: usize,
+    /// The recording of the show.
+    pub recording: crate::recorder::State,
 }
 
 enum Cmd {
@@ -137,6 +139,7 @@ enum Cmd {
     Scan,
     Sweep(Net, Option<Ipv4Addr>),
     CancelSweep,
+    Record(Option<crate::recorder::Target>),
     Stop,
 }
 
@@ -172,6 +175,7 @@ impl Monitor {
                 ..Load::default()
             },
             running: 0,
+            recording: Default::default(),
         }));
         let found = Arc::new(Mutex::new(Found {
             nics: interfaces::list(),
@@ -219,6 +223,10 @@ impl Monitor {
     }
     pub fn unack(&self, device: Id) {
         let _ = self.tx.send(Cmd::Unack(device));
+    }
+    /// Record the show from now on (a new file), or stop recording.
+    pub fn record(&self, to: Option<crate::recorder::Target>) {
+        let _ = self.tx.send(Cmd::Record(to));
     }
     pub fn set_mode(&self, m: Mode) {
         let _ = self.tx.send(Cmd::Mode(m));
@@ -521,6 +529,7 @@ async fn run(
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut last_engine_tick = Instant::now();
+    let mut recording: Option<crate::recorder::Running> = None;
     loop {
         tokio::select! {
             cmd = rx.recv() => {
@@ -532,7 +541,12 @@ async fn run(
                     Cmd::Profile(p) => {
                         s.profile = *p;
                         let Shared { profile, engine, log, history, .. } = &mut *s;
-                        log.extend(engine.sync(profile, now));
+                        let events = engine.sync(profile, now);
+                        if let Some(r) = &mut recording {
+                            r.inventory(profile);
+                            r.events(&events);
+                        }
+                        log.extend(events);
                         let ids: std::collections::HashSet<Id> =
                             profile.devices.iter().flat_map(|d| d.checks.iter().map(|c| c.id)).collect();
                         history.retain(|c| ids.contains(&c));
@@ -547,16 +561,38 @@ async fn run(
                     Cmd::Ack(d, note) => {
                         let Shared { profile, engine, log, .. } = &mut *s;
                         if let Some(e) = engine.ack(profile, d, &note, now) {
+                            if let Some(r) = &mut recording {
+                                r.events(std::slice::from_ref(&e));
+                            }
                             log.push(e);
                         }
                     }
                     Cmd::Unack(d) => {
                         let Shared { profile, engine, log, .. } = &mut *s;
                         if let Some(e) = engine.unack(profile, d, now) {
+                            if let Some(r) = &mut recording {
+                                r.events(std::slice::from_ref(&e));
+                            }
                             log.push(e);
                         }
                     }
                     Cmd::Mode(m) => s.mode = m,
+                    Cmd::Record(to) => {
+                        // Closing waits for the disk (and an error for this
+                        // lock): on a thread of its own.
+                        if let Some(old) = recording.take() {
+                            std::thread::spawn(move || drop(old));
+                        }
+                        s.recording = Default::default();
+                        if let Some(to) = to {
+                            let shared = shared.clone();
+                            let (r, state) = crate::recorder::Running::start(to, &s.profile, now, move |e| {
+                                lock(&shared).recording.error = Some(e);
+                            });
+                            s.recording = state;
+                            recording = Some(r);
+                        }
+                    }
                     Cmd::Discovery(on) => {
                         ls.discovering = on;
                         found::lock(&found).discovering = on;
@@ -622,6 +658,10 @@ async fn run(
                 let Shared { profile, engine, log, history, overview, .. } = &mut *s;
                 history.record(done.check, &done.result, now);
                 let events: Vec<Event> = engine.apply(profile, device, done.check, &done.result, now);
+                if let Some(r) = &mut recording {
+                    r.result(done.check, &done.result);
+                    r.events(&events);
+                }
                 log.extend(events);
                 *overview = engine.overview(profile);
                 drop(s);
@@ -763,6 +803,13 @@ async fn run(
                     let now = now_ms();
                     let Shared { profile, engine, log, overview, .. } = &mut *s;
                     let events = engine.tick(profile, now);
+                    if let Some(r) = &mut recording {
+                        r.events(&events);
+                        if !events.is_empty() {
+                            *overview = engine.overview(profile);
+                        }
+                        r.tick(engine, overview, now);
+                    }
                     if !events.is_empty() {
                         log.extend(events);
                         *overview = engine.overview(profile);

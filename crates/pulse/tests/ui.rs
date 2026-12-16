@@ -820,3 +820,120 @@ fn every_size_and_scaling_fits() {
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
+
+/// A made-up two-hour show, written as Pulse writes it.
+fn write_show(dir: &std::path::Path, name: &str) {
+    use pulse_core::model::{CheckKind, DeviceKind, Profile};
+    use pulse_core::probe::{Depth, Metric, Outcome, ProbeResult};
+    let mut p = Profile {
+        name: "School hall".into(),
+        ..Profile::default()
+    };
+    for (k, n) in [
+        (DeviceKind::Console, "FOH desk"),
+        (DeviceKind::Stagebox, "Stagebox left"),
+        (DeviceKind::Stagebox, "Stagebox right"),
+        (DeviceKind::Tablet, "iPad stage manager"),
+        (DeviceKind::Switch, "Switch FOH"),
+    ] {
+        p.add_device(k, n, "10.0.0.1");
+    }
+    p.add_check(p.devices[0].id, CheckKind::Tcp { port: 80 });
+    let t0 = pulse::app::now_ms() - 7_200_000;
+    let mut e = pulse_core::Engine::new(&p, t0);
+    let mut r = pulse_core::recording::Recorder::new(&p, "1.4.0", t0);
+    let mut lines = Vec::new();
+    for s in (0..7200u64).step_by(5) {
+        let at = t0 + s * 1000;
+        for (i, d) in p.devices.iter().enumerate() {
+            for c in &d.checks {
+                let down = i == 1 && (3000..3200).contains(&s) || i == 3 && s % 1500 < 40;
+                let mut x = ProbeResult::new(
+                    if down { Outcome::Fail } else { Outcome::Ok },
+                    Depth::Reachable,
+                    "no answer",
+                );
+                if i == 4 && s == 5000 {
+                    x.notes
+                        .push("timecode dropout of 300 ms before 01:02:03:04".into());
+                }
+                if !down {
+                    let v = 2.0 + ((s / 5 * 7 + i as u64) % 13) as f64 * 0.3;
+                    x.metrics.push((Metric::LatencyMs, v));
+                }
+                r.result(c.id, &x);
+                for ev in e.apply(&p, d.id, c.id, &x, at) {
+                    r.event(&ev);
+                }
+            }
+        }
+        r.status(&e, &e.overview(&p), at);
+        lines.extend(r.take(at));
+    }
+    lines.extend(r.finish(t0 + 7_200_000));
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.pulserec")), lines.join("\n")).unwrap();
+}
+
+#[test]
+fn the_show_history_records_and_shows_a_timeline() {
+    let mut h = harness();
+    h.state_mut().record_after = 0;
+    let dir = tempfile::tempdir().unwrap().keep();
+    let path = dir.join("Hall.pulse");
+    let mut p = pulse_core::Profile::default();
+    p.add_device(pulse_core::DeviceKind::Computer, "Playback", "127.0.0.1");
+    pulse_core::profile::save(&p, &path).unwrap();
+    h.state_mut().open(Some(path));
+    // The running show is recorded and can be looked at.
+    let rec = dir.join("Recordings");
+    wait(&mut h, "the recording", 10, |_| {
+        pulse_net::recorder::list(&rec).len() == 1
+    });
+    h.get_by_label("Show history").click();
+    wait(&mut h, "the running show", 15, |a| {
+        a.history
+            .shown
+            .as_ref()
+            .is_some_and(|(_, r)| !r.complete && r.devices.len() == 1)
+    });
+    h.get_by_label_contains("History Playback");
+
+    // An older show: what was down, for how long, and the zoom.
+    write_show(&rec, "Old show");
+    h.state_mut().history.file = Some(rec.join("Old show.pulserec"));
+    wait(&mut h, "the old show", 10, |a| {
+        a.history.shown.as_ref().is_some_and(|(_, r)| r.complete)
+    });
+    shot(&mut h, "history");
+    h.get_by_label("History Stagebox left: down 3 min 15 s")
+        .click();
+    settle(&mut h);
+    h.get_by_label_contains("History graph Latency, Ping");
+    h.get_by_label("Problems only").click();
+    settle(&mut h);
+    assert!(h.query_by_label_contains("History Switch FOH").is_none());
+    h.get_by_label_contains("History iPad stage manager");
+    let t = h.state().history.shown.as_ref().unwrap().1.start as f64;
+    h.state_mut().history.view = Some((t + 2_700_000.0, t + 3_600_000.0));
+    settle(&mut h);
+    shot(&mut h, "history-device");
+    h.get_by_label("Whole show").click();
+    settle(&mut h);
+    assert!(h.state().history.view.is_none());
+    for (w, hh) in [(900.0, 600.0), (1920.0, 1080.0)] {
+        h.set_size(egui::vec2(w, hh));
+        settle(&mut h);
+        shot(&mut h, &format!("history-{w}"));
+    }
+    // Closing the profile ends the recording properly.
+    h.state_mut().close_profile();
+    wait(&mut h, "the end", 5, |_| {
+        pulse_net::recorder::list(&rec).iter().all(|f| {
+            std::fs::read_to_string(f)
+                .ok()
+                .and_then(|t| pulse_core::recording::Recording::read(&t).ok())
+                .is_some_and(|r| r.complete)
+        })
+    });
+}

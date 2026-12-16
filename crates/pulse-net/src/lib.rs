@@ -23,6 +23,7 @@ pub mod mdns;
 pub mod monitor;
 pub mod player;
 pub mod probe;
+pub mod recorder;
 pub mod sacn;
 pub mod snmp;
 pub mod status_page;

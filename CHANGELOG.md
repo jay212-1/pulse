@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- Show history: Pulse records every show of a saved profile (status changes, events, and all measurements as
+  10 s summaries) next to the profile in `Recordings`. The new page shows a recording as a timeline with the
+  light, a row per device and how long it was down, graphs of the selected device and the events. Scroll to
+  zoom, drag to move, export the events as CSV. The running show can be looked at, too.
+- Recordings are written as they happen, on a thread of their own; a crash loses only the last seconds. Shows
+  under a minute leave no file, and the newest 100 are kept.
+
 ## 1.3.0
 
 - Timecode check: Pulse listens to MTC (it joins the RTP-MIDI session of the sender) or to LTC on an audio

@@ -24,6 +24,7 @@ pub mod player;
 pub mod presets;
 pub mod probe;
 pub mod profile;
+pub mod recording;
 pub mod report;
 pub mod sacn;
 pub mod snmp;

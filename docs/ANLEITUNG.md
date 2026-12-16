@@ -204,6 +204,23 @@ Typische Ursachen:
 - **Art-Net/sACN ohne Bilder:** Konsole sendet nicht, anderes Universum, Unicast (siehe grandMA3)
   oder die Firewall des Pulse-Rechners blockt.
 
+## 7a. Nach der Show: Show history
+
+Pulse schreibt bei jedem gespeicherten Profil automatisch mit: jede Statusänderung, jedes Ereignis und
+alle Messwerte (zusammengefasst je 10 Sekunden). Die Dateien liegen neben dem Profil im Ordner
+`Recordings`; jedes Öffnen des Profils beginnt eine neue. Es wird laufend gesichert; auch nach einem
+Absturz ist alles bis auf die letzten Sekunden da. Unter einer Minute entsteht keine Datei, und Pulse
+behält die neuesten 100 Aufnahmen (ältere löscht es).
+
+Unter `Show history`:
+
+- Oben die Ampel, darunter eine Zeile pro Gerät. Rechts steht, wie lange es rot war. Blaue Striche sind
+  Bemerkungen und Quittierungen.
+- Mausrad über den Balken zoomt, Ziehen verschiebt, `Whole show` zeigt wieder alles.
+- Klick auf ein Gerät zeigt seine Messwerte und nur seine Ereignisse.
+- `Problems only` blendet alles aus, was im gezeigten Zeitraum durchgehend grün war.
+- `Export CSV…` speichert die Ereignisse als Tabelle.
+
 ## 8. Statusseite fürs Handy
 
 Unten in der Statusleiste `Status page` einschalten. Pulse zeigt dann die Adresse an, z. B.

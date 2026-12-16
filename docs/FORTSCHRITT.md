@@ -52,3 +52,4 @@
 ## Erweiterungen ab 1.3 (2026-12-16)
 
 - 1.3.0 Timecode-Prüfung (MTC über RTP-MIDI, LTC über Audioeingang). Offen: MTC gegen Show Master und LTC gegen ein echtes Signal auf der Anlage prüfen; getestet ist eine echte RTP-MIDI-Sitzung auf diesem Rechner und die Auswertung.
+- 1.4.0 Show-Verlauf (Aufnahme und Zeitachse). Offen: eine echte Show lang mitlaufen lassen und Dateigröße ansehen (geschätzt rund 5 MB für 40 Geräte und 6 Stunden).

@@ -3,6 +3,7 @@
 
 use crate::app_diagnose::DiagnoseState;
 use crate::app_discovery::DiscoveryState;
+use crate::app_history::HistoryState;
 use crate::app_inventory::InventoryState;
 use crate::app_preshow::PreShowState;
 use crate::app_show::ShowState;
@@ -29,6 +30,7 @@ pub enum Page {
     Inventory,
     Discovery,
     Log,
+    History,
 }
 
 /// CHECK (set up and check), SHOW (calm, during the show), DIAGNOSE (graphs and tools).
@@ -51,7 +53,9 @@ impl Mode {
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Mode::Check => "Set up and check: monitor, pre-show check, inventory, discovery, log",
+            Mode::Check => {
+                "Set up and check: monitor, pre-show check, inventory, discovery, log, show history"
+            }
             Mode::Show => "During the show: calm, only problems large, no dialogs",
             Mode::Diagnose => "One device in depth: graphs, raw data, hints, port test, traceroute",
         }
@@ -120,6 +124,7 @@ pub struct App {
     pub log_filter: Filter,
     pub start: StartState,
     pub inventory: InventoryState,
+    pub history: HistoryState,
     pub discovery: DiscoveryState,
     pub preshow: PreShowState,
     pub show: ShowState,
@@ -144,6 +149,8 @@ pub struct App {
     pub lan: bool,
     /// A short message in the status bar: text, colour, when.
     pub notice: Option<(String, egui::Color32, Instant)>,
+    /// A recording gets its file after so long (tests: sooner).
+    pub record_after: Ms,
     /// The status page, while switched on.
     pub status_page: Option<pulse_net::status_page::StatusPage>,
     /// What the status page shows (the open profile's monitor).
@@ -165,6 +172,7 @@ impl App {
             log_filter: Filter::default(),
             start: StartState::default(),
             inventory: InventoryState::default(),
+            history: HistoryState::default(),
             discovery: DiscoveryState::default(),
             preshow: PreShowState::default(),
             show: ShowState::default(),
@@ -179,6 +187,7 @@ impl App {
             sim: None,
             demo_events: true,
             notice: None,
+            record_after: pulse_net::recorder::KEEP_AFTER_MS,
             status_page: None,
             page_source: Arc::default(),
             ctx: ctx.clone(),
@@ -232,6 +241,8 @@ impl App {
         self.tiles = TileFilter::default();
         self.log_filter = Filter::default();
         self.inventory = InventoryState::default();
+        self.history = HistoryState::default();
+        self.record();
     }
 
     /// The demo venue on the simulator (without it: the plain demo profile).
@@ -301,9 +312,13 @@ impl App {
         };
         match pulse_core::profile::save(&doc.profile, &path) {
             Ok(()) => {
+                let first = doc.path.is_none();
                 doc.path = Some(path.clone());
                 doc.dirty = false;
                 self.settings.remember(&path);
+                if first {
+                    self.record();
+                }
                 true
             }
             Err(e) => {
@@ -620,6 +635,7 @@ impl App {
                 (Mode::Check, Page::Inventory) => self.inventory_page(ui),
                 (Mode::Check, Page::Discovery) => self.discovery_page(ui),
                 (Mode::Check, Page::Log) => self.log_page(ui),
+                (Mode::Check, Page::History) => self.history_page(ui),
             });
     }
 
@@ -797,6 +813,9 @@ impl App {
             &format!("Event log  ({events})"),
         ) {
             self.page = Page::Log;
+        }
+        if nav_item(ui, self.page == Page::History, None, "Show history") {
+            self.page = Page::History;
         }
         if !areas.is_empty() {
             section(ui, "Areas");
