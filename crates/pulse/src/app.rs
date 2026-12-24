@@ -22,6 +22,10 @@ use std::time::{Duration, Instant};
 
 /// A change is written this long after the last edit.
 const SAVE_AFTER: Duration = Duration::from_millis(800);
+/// After a failed save, the next try by itself.
+const SAVE_AGAIN: Duration = Duration::from_secs(5);
+/// Closing again within this time closes although the changes cannot be saved.
+const CLOSE_ANYWAY: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -155,6 +159,8 @@ pub struct App {
     pub status_page: Option<pulse_net::status_page::StatusPage>,
     /// What the status page shows (the open profile's monitor).
     page_source: pulse_net::status_page::Source,
+    /// Closing failed because the changes could not be saved, and when.
+    unsaved_since: Option<Instant>,
     ctx: egui::Context,
 }
 
@@ -190,6 +196,7 @@ impl App {
             record_after: pulse_net::recorder::KEEP_AFTER_MS,
             status_page: None,
             page_source: Arc::default(),
+            unsaved_since: None,
             ctx: ctx.clone(),
         };
         if app.settings.status_page {
@@ -285,8 +292,22 @@ impl App {
                 }
             }
         };
-        match pulse_core::profile::load(&path) {
-            Ok(p) => {
+        // The open profile first gets its last edits written; it stays open when the other
+        // file cannot be read.
+        let read = pulse_core::profile::load(&path).and_then(|p| {
+            let own = self.doc.as_ref().and_then(|d| d.path.as_ref()) == Some(&path);
+            let edited = self.doc.as_ref().is_some_and(|d| d.dirty);
+            if !self.save_pending() {
+                return Ok(None);
+            }
+            if own && edited {
+                return pulse_core::profile::load(&path).map(Some);
+            }
+            Ok(Some(p))
+        });
+        match read {
+            Ok(None) => {}
+            Ok(Some(p)) => {
                 self.settings.remember(&path);
                 self.start.error = None;
                 self.start_document(p, Some(path));
@@ -315,6 +336,7 @@ impl App {
                 let first = doc.path.is_none();
                 doc.path = Some(path.clone());
                 doc.dirty = false;
+                self.unsaved_since = None;
                 self.settings.remember(&path);
                 if first {
                     self.record();
@@ -322,10 +344,43 @@ impl App {
                 true
             }
             Err(e) => {
+                // Not again in the next frame.
+                doc.changed = Instant::now() + SAVE_AGAIN;
                 self.say(format!("Could not save: {e}"), theme::ERROR);
                 false
             }
         }
+    }
+
+    /// Write edits that are not written yet, before the profile is left. False: they could not
+    /// be saved and the profile should stay open (asked again soon after, it may be left).
+    fn save_pending(&mut self) -> bool {
+        let pending = self
+            .doc
+            .as_ref()
+            .is_some_and(|d| d.dirty && d.path.is_some());
+        if !pending || self.save_to(None) {
+            self.unsaved_since = None;
+            return true;
+        }
+        if self
+            .unsaved_since
+            .is_some_and(|t| t.elapsed() < CLOSE_ANYWAY)
+        {
+            self.unsaved_since = None;
+            return true;
+        }
+        self.unsaved_since = Some(Instant::now());
+        let why = self
+            .notice
+            .as_ref()
+            .map(|(t, _, _)| t.clone())
+            .unwrap_or_default();
+        self.say(
+            format!("{why}. Use File > Save as, or close again to lose the changes."),
+            theme::ERROR,
+        );
+        false
     }
 
     pub fn save(&mut self) {
@@ -366,18 +421,22 @@ impl App {
         }
     }
 
-    pub fn close_profile(&mut self) {
-        if self
-            .doc
-            .as_ref()
-            .is_some_and(|d| d.dirty && d.path.is_some())
-        {
-            self.save_to(None);
+    /// Close the profile, its edits saved. False: they could not be saved, it stays open.
+    pub fn close_profile(&mut self) -> bool {
+        if !self.save_pending() {
+            return false;
         }
         self.monitor = None;
         self.sim = None;
         self.doc = None;
         self.sync_page_source();
+        true
+    }
+
+    fn new_profile(&mut self) {
+        if self.close_profile() {
+            self.open_new_form();
+        }
     }
 
     /// The status page shows the monitor of the open profile.
@@ -511,8 +570,7 @@ impl App {
             self.open(None);
         }
         if new {
-            self.close_profile();
-            self.start.form = true;
+            self.new_profile();
         }
         // Files dropped on the window or handed over by the system.
         let mut dropped = crate::open_files::take();
@@ -527,7 +585,6 @@ impl App {
             p.extension()
                 .is_some_and(|e| e == pulse_core::profile::EXTENSION)
         }) {
-            self.close_profile();
             self.open(Some(p));
         }
         // Edits are written shortly after the last one.
@@ -545,6 +602,7 @@ impl App {
         {
             ctx.request_repaint_after(SAVE_AFTER);
         }
+        self.preshow_progress();
         self.show_alerts();
         self.light_window(ctx);
         // The monitor listens to everything while the discovery page is open.
@@ -560,8 +618,11 @@ impl App {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
         if ctx.input(|i| i.viewport().close_requested()) && self.doc.is_some() {
-            self.close_profile();
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            ctx.send_viewport_cmd(if self.close_profile() {
+                ViewportCommand::Close
+            } else {
+                ViewportCommand::CancelClose
+            });
         }
     }
 
@@ -700,8 +761,7 @@ impl App {
             .clicked()
         {
             ui.close();
-            self.close_profile();
-            self.start.form = true;
+            self.new_profile();
         }
         if ui
             .add(egui::Button::new("Open…").shortcut_text("Cmd/Ctrl+O"))
@@ -723,7 +783,6 @@ impl App {
                         .on_hover_text(p.display().to_string());
                     if r.clicked() {
                         ui.close();
-                        self.close_profile();
                         self.open(Some(p.clone()));
                     }
                 }
@@ -912,7 +971,8 @@ impl App {
                     ui.label(RichText::new(u).small().monospace().color(theme::MUTED));
                 }
                 if let Some((text, color, at)) = &self.notice {
-                    if at.elapsed() < Duration::from_secs(6) {
+                    let long = if *color == theme::ERROR { 15 } else { 6 };
+                    if at.elapsed() < Duration::from_secs(long) {
                         ui.label(RichText::new(text).small().color(*color));
                     }
                 }

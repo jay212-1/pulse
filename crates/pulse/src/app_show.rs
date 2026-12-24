@@ -65,8 +65,8 @@ pub fn big_light(ui: &mut egui::Ui, o: Option<&Overview>, title: &str) {
             .take(4)
             .map(|r| r.text(&clock(r.since)))
             .collect(),
-        Some(o) if o.light == Status::Ok => vec!["Every device answers as expected.".into()],
-        _ => vec!["Waiting for the first results.".into()],
+        Some(o) => vec![crate::app_monitor::calm_text(o)],
+        None => vec!["No profile is open.".into()],
     };
     for l in lines {
         p.text(
@@ -192,13 +192,9 @@ impl App {
                             }
                             None => {
                                 ui.label(
-                                    RichText::new(if o.light == Status::Unknown {
-                                        "Waiting for the first results."
-                                    } else {
-                                        "Every device answers as expected."
-                                    })
-                                    .size(18.0)
-                                    .color(theme::MUTED),
+                                    RichText::new(crate::app_monitor::calm_text(&o))
+                                        .size(18.0)
+                                        .color(theme::MUTED),
                                 );
                             }
                         }
@@ -218,6 +214,19 @@ impl App {
             });
         ui.add_space(12.0);
 
+        egui::ScrollArea::vertical()
+            .id_salt("show_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.show_body(ui, &o, &tiles, now));
+    }
+
+    fn show_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        o: &Overview,
+        tiles: &[crate::app_monitor::Tile],
+        now: Ms,
+    ) {
         // The problems, large.
         let mut bad: Vec<_> = tiles
             .iter()
@@ -254,6 +263,7 @@ impl App {
             } else {
                 Some(id)
             };
+            self.ack_note.clear();
         }
         ui.add_space(16.0);
 

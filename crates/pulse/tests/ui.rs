@@ -972,3 +972,272 @@ fn devices_behind_a_switch_and_its_ports() {
         Some(sw)
     );
 }
+
+// ------------------------------------------------------------ profiles are never lost
+
+/// A saved profile with one device, open; returns its file.
+fn open_saved(h: &mut Harness<'static, App>) -> PathBuf {
+    let path = tempfile::tempdir().unwrap().keep().join("Hall.pulse");
+    let mut p = pulse_core::Profile {
+        name: "Hall".into(),
+        ..Default::default()
+    };
+    p.add_device(pulse_core::DeviceKind::Computer, "Playback", "127.0.0.1");
+    pulse_core::profile::save(&p, &path).unwrap();
+    h.state_mut().open(Some(path.clone()));
+    settle(h);
+    path
+}
+
+/// The profile's folder is gone (a stick was pulled out) and cannot be made again.
+fn pull_out(path: &std::path::Path) {
+    let dir = path.parent().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::write(dir, "not a folder").unwrap();
+}
+
+fn rename(h: &mut Harness<'static, App>, name: &str) {
+    h.state_mut().edit(|p| p.devices[0].name = name.to_string());
+}
+
+#[test]
+fn closing_a_profile_that_cannot_be_saved_keeps_it_open() {
+    let mut h = harness();
+    let path = open_saved(&mut h);
+    rename(&mut h, "Playback B");
+    pull_out(&path);
+    h.state_mut().close_profile();
+    settle(&mut h);
+    let p = h.state().profile().expect("still open");
+    assert_eq!(p.devices[0].name, "Playback B");
+    assert!(h.state().monitor.is_some(), "and still watched");
+    let notice = &h.state().notice.as_ref().unwrap().0;
+    assert!(notice.contains("Could not save"), "{notice}");
+}
+
+#[test]
+fn the_window_asks_twice_before_unsaved_changes_are_lost() {
+    let mut h = harness();
+    let path = open_saved(&mut h);
+    rename(&mut h, "Playback B");
+    pull_out(&path);
+    let close = |h: &mut Harness<'static, App>| {
+        let root = egui::ViewportId::ROOT;
+        let info = h.input_mut().viewports.entry(root).or_default();
+        info.events.push(egui::ViewportEvent::Close);
+        h.step();
+        let cancelled = h.output().viewport_output[&root]
+            .commands
+            .contains(&egui::ViewportCommand::CancelClose);
+        let info = h.input_mut().viewports.entry(root).or_default();
+        info.events.clear();
+        h.step();
+        cancelled
+    };
+    assert!(close(&mut h), "the first try stays open and says why");
+    assert!(h.state().profile().is_some());
+    assert!(!close(&mut h), "the second one closes");
+}
+
+#[test]
+fn opening_another_profile_saves_the_edits_of_this_one() {
+    let mut h = harness();
+    let first = open_saved(&mut h);
+    rename(&mut h, "Playback B");
+    // Before the edit was written by itself.
+    let second = open_saved(&mut h);
+    assert_ne!(first, second);
+    let saved = pulse_core::profile::load(&first).unwrap();
+    assert_eq!(saved.devices[0].name, "Playback B");
+    assert_eq!(
+        h.state().doc.as_ref().unwrap().path.as_deref(),
+        Some(second.as_path())
+    );
+}
+
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn a_damaged_file_dropped_on_the_window_leaves_the_open_profile_alone() {
+    let mut h = harness();
+    let path = open_saved(&mut h);
+    let bad = path.with_file_name("Broken.pulse");
+    std::fs::write(&bad, "{ not a profile").unwrap();
+    h.input_mut()
+        .dropped_files
+        .push(std::sync::Arc::new(Dropped(bad)));
+    settle(&mut h);
+    let doc = h.state().doc.as_ref().expect("still open");
+    assert_eq!(doc.path.as_deref(), Some(path.as_path()));
+    let notice = &h.state().notice.as_ref().unwrap().0;
+    assert!(notice.contains("Could not open"), "{notice}");
+}
+
+#[test]
+fn saving_by_itself_does_not_try_again_every_frame() {
+    let mut h = harness();
+    let path = open_saved(&mut h);
+    rename(&mut h, "Playback B");
+    pull_out(&path);
+    wait(&mut h, "the failed save", 5, |a| {
+        a.notice
+            .as_ref()
+            .is_some_and(|(t, _, _)| t.contains("Could not save"))
+    });
+    let first = h.state().notice.as_ref().unwrap().2;
+    settle(&mut h);
+    settle(&mut h);
+    assert_eq!(h.state().notice.as_ref().unwrap().2, first);
+    assert!(h.state().doc.as_ref().unwrap().dirty);
+}
+
+// ------------------------------------------------------------ pre-show check
+
+#[test]
+fn a_pre_show_check_finishes_while_another_page_is_open() {
+    let mut h = harness();
+    open_saved(&mut h);
+    h.state_mut().page = Page::PreShow;
+    settle(&mut h);
+    h.get_by_label("Start pre-show check").click();
+    h.step();
+    h.state_mut().page = Page::Monitor;
+    wait(&mut h, "the end of the check", 20, |a| {
+        a.preshow.finished.is_some()
+    });
+    h.get_by_label("Pre-show check  (done)");
+}
+
+#[test]
+fn a_clock_set_back_does_not_hold_up_the_pre_show_check() {
+    let mut h = harness();
+    open_saved(&mut h);
+    h.state_mut().page = Page::PreShow;
+    h.state_mut().start_preshow();
+    // As if the check had started an hour from now.
+    h.state_mut().preshow.started = Some(pulse::app::now_ms() + 3_600_000);
+    h.state_mut().preshow.finished = None;
+    wait(&mut h, "the end of the check", 20, |a| {
+        a.preshow.finished.is_some()
+    });
+}
+
+// ------------------------------------------------------------ show mode and diagnosis
+
+/// `n` devices that never answer (TEST-NET), all with a problem at once.
+fn many_down(h: &mut Harness<'static, App>, n: usize) {
+    let mut p = pulse_core::Profile::default();
+    for i in 0..n {
+        let id = p.add_device(
+            pulse_core::DeviceKind::Computer,
+            &format!("Computer with a rather long name in rack number {i}"),
+            &format!("192.0.2.{}", i + 1),
+        );
+        let d = p.device_mut(id).unwrap();
+        d.area = format!("Area {}", i % 3);
+        d.hysteresis.fail_after = 1;
+    }
+    h.state_mut().start_document(p, None);
+    wait(h, "everything down", 30, |a| {
+        a.tiles().iter().all(|t| t.status == Status::Down)
+    });
+}
+
+#[test]
+fn show_mode_scrolls_when_many_devices_have_a_problem() {
+    let mut h = harness();
+    many_down(&mut h, 30);
+    h.set_size(egui::vec2(900.0, 600.0));
+    h.state_mut().mode = pulse::Mode::Show;
+    settle(&mut h);
+    shot(&mut h, "show-many");
+    let window = h.ctx.content_rect();
+    let last = |h: &Harness<'static, App>| h.get_by_label("Area 2").rect();
+    if !window.contains_rect(last(&h)) {
+        h.hover_at(egui::pos2(300.0, 400.0));
+        h.step();
+        for _ in 0..80 {
+            h.event(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -200.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.step();
+        }
+    }
+    assert!(
+        window.contains_rect(last(&h)),
+        "the areas cannot be reached: {:?}",
+        last(&h)
+    );
+}
+
+#[test]
+fn acknowledged_problems_are_not_called_every_device_answers() {
+    let mut h = harness();
+    many_down(&mut h, 1);
+    let id = h.state().tiles()[0].id;
+    h.state()
+        .monitor
+        .as_ref()
+        .unwrap()
+        .ack(id, "off on purpose");
+    wait(&mut h, "acknowledged", 3, |a| {
+        a.overview().is_some_and(|o| o.acked.len() == 1)
+    });
+    h.state_mut().mode = pulse::Mode::Show;
+    settle(&mut h);
+    assert!(h
+        .query_by_label_contains("Every device answers as expected.")
+        .is_none());
+    h.get_by_label_contains("apart from the acknowledged");
+}
+
+#[test]
+fn a_note_is_not_carried_over_to_another_device() {
+    let mut h = harness();
+    many_down(&mut h, 2);
+    h.state_mut().mode = pulse::Mode::Show;
+    settle(&mut h);
+    h.get_by_label_contains("rack number 0: Down").click();
+    settle(&mut h);
+    h.state_mut().ack_note = "power is off".into();
+    h.get_by_label_contains("rack number 1: Down").click();
+    settle(&mut h);
+    assert_eq!(h.state().ack_note, "");
+}
+
+#[test]
+fn diagnose_goes_on_with_another_device_when_the_chosen_one_is_gone() {
+    let mut h = harness();
+    open_saved(&mut h);
+    h.state_mut().mode = pulse::Mode::Diagnose;
+    h.state_mut().selected = Some(9_999);
+    settle(&mut h);
+    h.get_by_label("Check now");
+}
+
+#[test]
+fn a_new_profile_from_the_menu_has_a_place_to_go() {
+    let mut h = harness();
+    open_saved(&mut h);
+    h.state_mut().start.location = PathBuf::new();
+    h.get_by_label("File").click();
+    settle(&mut h);
+    h.get_by_label_contains("New profile…").click();
+    settle(&mut h);
+    assert!(h.state().doc.is_none() && h.state().start.form);
+    assert!(!h.state().start.location.as_os_str().is_empty());
+}

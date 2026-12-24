@@ -31,6 +31,28 @@ pub const TILE_W: f32 = 232.0;
 pub const TILE_H: f32 = 96.0;
 const GAP: f32 = 10.0;
 
+/// What a light without a reason means.
+pub fn calm_text(o: &Overview) -> String {
+    let c = o.counts;
+    let text = if c.ok + c.warn + c.down + c.unknown == 0 {
+        "No devices yet: add them in the inventory."
+    } else if !o.acked.is_empty() {
+        "No problems apart from the acknowledged ones."
+    } else if o.light == Status::Unknown {
+        "Waiting for the first results."
+    } else if c.unknown > 0 {
+        // Switched off, or nothing could be asked.
+        return format!(
+            "No problems. {} device{} not checked.",
+            c.unknown,
+            if c.unknown == 1 { " is" } else { "s are" }
+        );
+    } else {
+        "Every device answers as expected."
+    };
+    text.into()
+}
+
 impl App {
     /// Tiles of all devices, in inventory order.
     pub fn tiles(&self) -> Vec<Tile> {
@@ -234,22 +256,8 @@ impl App {
                                     .color(crate::ui_kit::c::TEXT_STRONG),
                             );
                         }
-                        None if o.light == Status::Unknown => {
-                            ui.label(
-                                RichText::new("Waiting for the first results.").color(theme::MUTED),
-                            );
-                        }
-                        None if !o.acked.is_empty() => {
-                            ui.label(
-                                RichText::new("No problems apart from the acknowledged ones.")
-                                    .color(theme::MUTED),
-                            );
-                        }
                         None => {
-                            ui.label(
-                                RichText::new("Every device answers as expected.")
-                                    .color(theme::MUTED),
-                            );
+                            ui.label(RichText::new(calm_text(o)).color(theme::MUTED));
                         }
                     }
                     let more = o.reasons.len().saturating_sub(1);

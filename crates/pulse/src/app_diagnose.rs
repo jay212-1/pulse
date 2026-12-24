@@ -236,7 +236,10 @@ impl App {
                 .cmp(&a.status.rank())
                 .then(a.name.cmp(&b.name))
         });
-        if self.selected.is_none() {
+        if !self
+            .selected
+            .is_some_and(|id| tiles.iter().any(|t| t.id == id))
+        {
             self.selected = list.first().map(|t| t.id);
         }
         let id = self.selected;

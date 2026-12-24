@@ -5,6 +5,8 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Start a program and forget it. A thread waits for its end, so it does not stay in the
+/// process table for as long as Pulse runs.
 fn spawn(prog: &str, args: &[&str]) -> bool {
     Command::new(prog)
         .args(args)
@@ -12,6 +14,11 @@ fn spawn(prog: &str, args: &[&str]) -> bool {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
+        .map(|mut child| {
+            let _ = std::thread::Builder::new()
+                .name("pulse-child".into())
+                .spawn(move || child.wait());
+        })
         .is_ok()
 }
 

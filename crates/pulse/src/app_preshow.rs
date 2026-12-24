@@ -59,6 +59,33 @@ impl App {
         self.preshow.accept_open = false;
     }
 
+    /// Notices the end of a running check, whichever page is open.
+    pub(crate) fn preshow_progress(&mut self) {
+        let (Some(started), None) = (self.preshow.started, self.preshow.finished) else {
+            return;
+        };
+        let now = now_ms();
+        if started > now {
+            // The computer's clock was set back: count from here.
+            self.preshow.started = Some(now);
+            return;
+        }
+        let Some(m) = &self.monitor else { return };
+        let all = m.with(|s| {
+            s.profile.devices.iter().filter(|d| d.enabled).all(|d| {
+                let st = s.engine.device(d.id);
+                d.checks.iter().filter(|c| c.enabled).all(|c| {
+                    st.and_then(|x| x.checks.get(&c.id)?.last_at)
+                        .is_some_and(|t| t >= started)
+                })
+            })
+        });
+        if all {
+            self.preshow.finished = Some(now);
+            m.set_mode(Mode::Monitor);
+        }
+    }
+
     fn preshow_rows(&self, since: Ms) -> Vec<Row> {
         let Some(m) = &self.monitor else {
             return Vec::new();
@@ -185,7 +212,6 @@ impl App {
     }
 
     pub(crate) fn preshow_page(&mut self, ui: &mut egui::Ui) {
-        let now = now_ms();
         ui.horizontal(|ui| {
             ui.heading("Pre-show check");
             ui.label(
@@ -215,12 +241,6 @@ impl App {
         let rows = self.preshow_rows(started);
         let total: usize = rows.iter().map(|r| r.total).sum();
         let done: usize = rows.iter().map(|r| r.done).sum();
-        if done >= total && self.preshow.finished.is_none() {
-            self.preshow.finished = Some(now);
-            if let Some(m) = &self.monitor {
-                m.set_mode(Mode::Monitor);
-            }
-        }
         let finished = self.preshow.finished.is_some();
         ui.horizontal(|ui| {
             let frac = if total == 0 {
