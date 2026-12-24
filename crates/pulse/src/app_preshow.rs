@@ -3,8 +3,11 @@
 //! problems can be acknowledged, and at the end someone releases the
 //! technology with name and time. That writes a report (HTML and CSV).
 
-use crate::app::{clock, date_time, now_ms, App};
+use crate::app::{clock, date_time, now_ms, App, Page};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, Icon};
+use crate::ui_kit::{self, c, r};
 use egui::{vec2, RichText, Sense};
 use pulse_core::report::PreShowReport;
 use pulse_core::status::Ms;
@@ -212,26 +215,21 @@ impl App {
     }
 
     pub(crate) fn preshow_page(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Pre-show check");
-            ui.label(
-                RichText::new("Every check at once and more thoroughly; at the end someone releases the technology.")
-                    .color(theme::MUTED),
-            );
-        });
-        ui.add_space(8.0);
+        look::page(
+            ui,
+            Page::PreShow.icon(),
+            "Pre-show check",
+            "Every check at once, then someone releases the technology.",
+        );
         if let Some(s) = self.preshow.signed.clone() {
             self.signed_box(ui, &s);
             ui.add_space(8.0);
         }
         let Some(started) = self.preshow.started else {
             ui.label("Runs every check of every device now, with five echo requests per ping instead of one. Takes a few seconds; the light updates as results come in.");
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             if ui
-                .add(
-                    egui::Button::new(RichText::new("Start pre-show check").size(16.0))
-                        .min_size(vec2(220.0, 36.0)),
-                )
+                .add(button(Icon::Play, "Start pre-show check").primary().large())
                 .clicked()
             {
                 self.start_preshow();
@@ -243,16 +241,8 @@ impl App {
         let done: usize = rows.iter().map(|r| r.done).sum();
         let finished = self.preshow.finished.is_some();
         ui.horizontal(|ui| {
-            let frac = if total == 0 {
-                1.0
-            } else {
-                done as f32 / total as f32
-            };
-            ui.add(
-                egui::ProgressBar::new(frac)
-                    .desired_width(260.0)
-                    .text(format!("{done} of {total} checks")),
-            );
+            let bar = (ui.available_width() * 0.25).min(200.0);
+            look::progress(ui, done, total, bar, &format!("{done} of {total} checks"));
             ui.label(
                 RichText::new(if finished {
                     format!("done, started {}", clock(started))
@@ -261,10 +251,10 @@ impl App {
                 })
                 .color(theme::MUTED),
             );
-            if ui.button("Run again").clicked() {
+            if ui.add(button(Icon::Refresh, "Run again").small()).clicked() {
                 self.start_preshow();
             }
-            if ui.button("Cancel").clicked() {
+            if ui.add(button(Icon::Close, "Cancel").small()).clicked() {
                 self.preshow.started = None;
                 self.preshow.finished = None;
                 if let Some(m) = &self.monitor {
@@ -280,22 +270,20 @@ impl App {
         let unknown = rows.iter().filter(|r| r.status == Status::Unknown).count();
 
         // Sign-off.
-        egui::Frame::new()
-            .fill(theme::CARD)
-            .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .corner_radius(crate::ui_kit::r::M)
+        ui_kit::card()
             .inner_margin(egui::Margin::symmetric(12, 10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Release").strong());
-                ui.horizontal(|ui| {
+                look::group(ui, "Release");
+                look::flow(ui, |ui| {
                     let l = ui.label(RichText::new("Your name").color(theme::MUTED));
                     ui.add(egui::TextEdit::singleline(&mut self.preshow.name).desired_width(200.0))
                         .labelled_by(l.id);
                     if !problems.is_empty() {
-                        ui.checkbox(
+                        look::tick(
+                            ui,
                             &mut self.preshow.accept_open,
-                            format!(
+                            &format!(
                                 "Release with {} open problem{} (listed in the report)",
                                 problems.len(),
                                 if problems.len() == 1 { "" } else { "s" }
@@ -308,10 +296,7 @@ impl App {
                     && (problems.is_empty() || self.preshow.accept_open);
                 ui.horizontal(|ui| {
                     if ui
-                        .add_enabled(
-                            ready,
-                            egui::Button::new(RichText::new("Technology released").strong()),
-                        )
+                        .add_enabled(ready, button(Icon::Check, "Technology released").primary())
                         .on_hover_text(
                             "Signs off with your name and the time, and writes the report",
                         )
@@ -350,6 +335,8 @@ impl App {
             .id_salt("preshow_list")
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                // The last column (Known) and a long cause share what is left.
+                let cause_w = (ui.available_width() - 560.0).max(170.0);
                 egui::Grid::new("preshow_grid")
                     .striped(true)
                     .num_columns(6)
@@ -363,8 +350,8 @@ impl App {
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                             theme::status_symbol(ui.painter(), rect, r.status);
-                            ui.label(RichText::new(&r.name).strong());
-                            ui.label(&r.area);
+                            cell(ui, 140.0, ui_kit::strong(&r.name));
+                            cell(ui, 70.0, RichText::new(&r.area));
                             ui.label(
                                 RichText::new(format!("{} of {}", r.done, r.total))
                                     .small()
@@ -380,13 +367,17 @@ impl App {
                                 (Status::Unknown, _) if r.done < r.total => "checking…".to_string(),
                                 _ => r.cause.clone(),
                             };
-                            ui.label(RichText::new(text).color(theme::status_color(r.status)));
+                            cell(
+                                ui,
+                                cause_w,
+                                RichText::new(text).color(theme::status_color(r.status)),
+                            );
                             if matches!(r.status, Status::Warn | Status::Down | Status::Unknown)
                                 && !r.acked
                                 && r.done >= r.total
                             {
                                 if ui
-                                    .small_button(format!("Known: {}", r.name))
+                                    .add(known_button(&r.name))
                                     .on_hover_text(
                                         "Acknowledge as a known problem (stays in the report)",
                                     )
@@ -413,9 +404,9 @@ impl App {
             theme::OK
         };
         egui::Frame::new()
-            .fill(color.gamma_multiply(0.10))
-            .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7)))
-            .corner_radius(crate::ui_kit::r::M)
+            .fill(c::dim(color))
+            .stroke(egui::Stroke::new(1.0, ui_kit::mix(c::BG1, color, 0.6)))
+            .corner_radius(r::M)
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -428,16 +419,19 @@ impl App {
                     ui.label(e);
                 }
                 if let Some(h) = &s.html {
+                    ui_kit::line(ui, ui_kit::meta(format!("Report: {}", h.display())));
+                    ui.add_space(2.0);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!("Report: {}", h.display()))
-                                .small()
-                                .color(theme::MUTED),
-                        );
-                        if self.dialogs && ui.small_button("Open report").clicked() {
+                        if ui.add(button(Icon::File, "Open report").small()).clicked()
+                            && self.dialogs
+                        {
                             crate::platform::open(h);
                         }
-                        if self.dialogs && ui.small_button("Show in folder").clicked() {
+                        if ui
+                            .add(button(Icon::Folder, "Show in folder").small())
+                            .clicked()
+                            && self.dialogs
+                        {
                             if let Some(dir) = h.parent() {
                                 crate::platform::open(dir);
                             }
@@ -446,4 +440,23 @@ impl App {
                 }
             });
     }
+}
+
+/// "Known" beside a problem; screen readers hear which device.
+fn known_button(name: &str) -> impl egui::Widget + '_ {
+    move |ui: &mut egui::Ui| {
+        let r = ui.add(button(Icon::Flag, "Known").quiet().small());
+        r.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Known: {name}"))
+        });
+        r
+    }
+}
+
+/// A cell of the checklist, cut with "…" at `w`.
+fn cell(ui: &mut egui::Ui, w: f32, text: RichText) {
+    ui.scope(|ui| {
+        ui.set_max_width(w);
+        ui_kit::line(ui, text);
+    });
 }

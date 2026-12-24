@@ -3,7 +3,10 @@
 //! and Blueprint, in Pulse's teal.
 
 use crate::app::App;
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{self, button, Icon};
+use crate::ui_kit::{self, c, r, ts};
 use egui::{
     pos2, Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, Sense, Stroke,
     TextureHandle, Vec2,
@@ -25,9 +28,7 @@ pub struct StartState {
 const TEAL: Color32 = theme::BRAND;
 const TEXT: Color32 = theme::TEXT;
 const MUTED: Color32 = theme::MUTED;
-const LINE: Color32 = Color32::from_rgb(44, 49, 58);
-/// A card on the start screen: dark glass, a stroke that lights up on hover.
-const GLASS: Color32 = Color32::from_rgba_premultiplied(14, 17, 23, 228);
+const LINE: Color32 = theme::LINE;
 /// Most profiles shown under "Recent".
 const RECENT: usize = 8;
 
@@ -140,7 +141,7 @@ impl App {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
             pulse_mark(ui.painter(), r);
             ui.add_space(8.0);
-            ui.label(RichText::new("Pulse").size(46.0).strong().color(TEXT));
+            ui.label(RichText::new("Pulse").size(46.0).color(c::TEXT_STRONG));
         });
         ui.add_space(2.0);
         ui.label(
@@ -187,7 +188,7 @@ impl App {
             if action_card(
                 ui,
                 w,
-                Icon::New,
+                Icon::Plus,
                 "New profile",
                 "A venue or show: the devices Pulse watches there.",
                 true,
@@ -199,7 +200,7 @@ impl App {
             if action_card(
                 ui,
                 w,
-                Icon::Open,
+                Icon::Folder,
                 "Open profile",
                 "A .pulse file from this computer, a USB stick or a shared folder.",
                 false,
@@ -211,7 +212,7 @@ impl App {
             if action_card(
                 ui,
                 w,
-                Icon::Demo,
+                Icon::Pulse,
                 "Try the demo",
                 "An invented venue with simulated devices; now and then something goes wrong.",
                 false,
@@ -232,16 +233,12 @@ impl App {
             ui.set_width(width);
             ui.label(
                 RichText::new("Recent profiles")
-                    .size(12.0)
-                    .strong()
-                    .color(MUTED),
+                    .size(ts::BODY)
+                    .color(c::TEXT_STRONG),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .add(
-                        egui::Button::new(RichText::new("Clear list").size(12.0).color(MUTED))
-                            .frame(false),
-                    )
+                    .add(button(Icon::Close, "Clear list").quiet().small())
                     .clicked()
                 {
                     self.settings.recent.clear();
@@ -252,12 +249,13 @@ impl App {
         ui.add_space(6.0);
         let mut open = None;
         Frame::new()
-            .fill(GLASS)
+            .fill(c::BG2)
             .stroke(Stroke::new(1.0, LINE))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::same(6))
+            .corner_radius(CornerRadius::same(r::M))
+            .inner_margin(Margin::same(1))
             .show(ui, |ui| {
-                ui.set_width(width - 12.0);
+                ui.set_width(width - 4.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
                 let rows = ((ui.available_height() - 40.0) / 44.0).floor().max(1.0) as usize;
                 for p in recent.iter().take(rows) {
                     if recent_row(ui, p).clicked() {
@@ -279,7 +277,11 @@ impl App {
         let dialogs = self.dialogs;
         let mut go = false;
         form_card(ui, |ui| {
-            ui.label(RichText::new("New profile").size(24.0).strong().color(TEXT));
+            ui.label(
+                RichText::new("New profile")
+                    .size(ts::HEADING)
+                    .color(c::TEXT_STRONG),
+            );
             ui.label(
                 RichText::new(
                     "A profile holds the devices of one venue or show. Make one per venue and switch \
@@ -309,7 +311,7 @@ impl App {
                     ui.label(RichText::new("Location").color(MUTED));
                     ui.horizontal(|ui| {
                         path_field(ui, &st.location, "No place chosen");
-                        if ui.button("Choose…").clicked() && dialogs {
+                        if ui.add(button(Icon::Folder, "Choose…").small()).clicked() && dialogs {
                             let mut d = rfd::FileDialog::new();
                             if st.location.is_dir() {
                                 d = d.set_directory(&st.location);
@@ -336,14 +338,7 @@ impl App {
                 ui.add_space(6.0);
             }
             ui.horizontal(|ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("Cancel").size(15.0))
-                            .corner_radius(8)
-                            .min_size(Vec2::new(110.0, 38.0)),
-                    )
-                    .clicked()
-                {
+                if ui.add(button(Icon::Close, "Cancel").height(36.0)).clicked() {
                     st.form = false;
                     st.error = None;
                 }
@@ -351,15 +346,7 @@ impl App {
                 go = ui
                     .add_enabled(
                         problem.is_none(),
-                        egui::Button::new(
-                            RichText::new("Create profile")
-                                .size(15.0)
-                                .strong()
-                                .color(theme::ON_BRAND),
-                        )
-                        .fill(TEAL)
-                        .corner_radius(8)
-                        .min_size(Vec2::new(180.0, 38.0)),
+                        button(Icon::Check, "Create profile").primary().height(36.0),
                     )
                     .clicked();
                 if let Some(p) = &problem {
@@ -382,23 +369,15 @@ impl App {
 // ------------------------------------------------------------ widgets
 
 fn notice(ui: &mut egui::Ui, color: Color32, text: &str) {
-    Frame::new()
-        .fill(color.gamma_multiply(0.12))
-        .stroke(Stroke::new(1.0, color))
-        .corner_radius(CornerRadius::same(8))
+    ui_kit::banner(color)
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.label(RichText::new(text).color(TEXT));
         });
 }
 
-#[derive(Clone, Copy)]
-enum Icon {
-    New,
-    Open,
-    Demo,
-}
-
+/// A way to begin, built like the buttons: the block with its symbol on the
+/// left, beside it the word and what it means.
 fn action_card(
     ui: &mut egui::Ui,
     w: f32,
@@ -407,94 +386,59 @@ fn action_card(
     about: &str,
     primary: bool,
 ) -> egui::Response {
-    let h = 168.0;
-    let (rect, r) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
-    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
-    let hot = r.hovered();
+    const H: f32 = 112.0;
+    const BLOCK: f32 = 56.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, H), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    let hot = resp.hovered() || resp.has_focus();
     let p = ui.painter();
-    let stroke = if primary {
-        TEAL.gamma_multiply(if hot { 1.0 } else { 0.7 })
-    } else if hot {
-        Color32::from_rgb(90, 98, 112)
-    } else {
-        LINE
-    };
-    p.rect(
-        rect,
-        CornerRadius::same(14),
+    let lift = |k: Color32| {
         if hot {
-            Color32::from_rgba_premultiplied(24, 28, 36, 236)
+            ui_kit::mix(k, Color32::WHITE, 0.10)
         } else {
-            GLASS
-        },
-        Stroke::new(if primary { 1.5 } else { 1.0 }, stroke),
-        egui::StrokeKind::Inside,
-    );
-    let tile = Rect::from_min_size(rect.min + Vec2::new(20.0, 20.0), Vec2::splat(40.0));
-    p.rect_filled(
-        tile,
-        CornerRadius::same(10),
-        if primary {
-            TEAL
-        } else {
-            Color32::from_rgb(40, 45, 54)
-        },
-    );
-    let ink = if primary { theme::ON_BRAND } else { TEXT };
-    draw_icon(p, tile.shrink(11.0), icon, ink);
-    p.text(
-        rect.min + Vec2::new(20.0, 78.0),
-        egui::Align2::LEFT_TOP,
-        title,
-        egui::FontId::proportional(18.0),
-        TEXT,
-    );
+            k
+        }
+    };
+    let (body, block, mark, word, small) = if primary {
+        (
+            lift(TEAL),
+            ui_kit::mix(TEAL, c::INK, 0.86),
+            TEAL,
+            theme::ON_BRAND,
+            theme::ON_BRAND,
+        )
+    } else {
+        (
+            lift(c::BG3),
+            lift(TEAL),
+            theme::ON_BRAND,
+            c::TEXT_STRONG,
+            TEXT,
+        )
+    };
+    let corner = CornerRadius::same(r::M);
+    p.rect_filled(rect, corner, body);
+    let square = Rect::from_min_size(rect.min, Vec2::new(BLOCK, H));
+    let left = CornerRadius {
+        ne: 0,
+        se: 0,
+        ..corner
+    };
+    p.rect_filled(square, left, block);
+    let sym = Rect::from_center_size(square.center(), Vec2::splat(26.0));
+    ui_buttons::paint(p, sym, icon, mark);
+    let x = square.right() + 14.0;
+    let g = look::cut(p, title, ts::TITLE, word, rect.right() - 8.0 - x);
+    p.galley(pos2(x, rect.top() + 14.0), g, word);
     let galley = p.layout(
         about.to_string(),
         egui::FontId::proportional(13.0),
-        MUTED,
-        w - 40.0,
+        small,
+        rect.right() - 10.0 - x,
     );
-    p.galley(rect.min + Vec2::new(20.0, 106.0), galley, MUTED);
-    r.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
-fn draw_icon(p: &egui::Painter, r: Rect, icon: Icon, ink: Color32) {
-    let s = Stroke::new(2.2, ink);
-    match icon {
-        Icon::New => {
-            p.line_segment([r.center_top(), r.center_bottom()], s);
-            p.line_segment([r.left_center(), r.right_center()], s);
-        }
-        Icon::Open => {
-            let body = Rect::from_min_max(r.min + Vec2::new(0.0, 4.0), r.max);
-            p.rect_stroke(body, CornerRadius::same(2), s, egui::StrokeKind::Middle);
-            p.line_segment(
-                [r.min + Vec2::new(0.0, 4.0), r.min + Vec2::new(6.0, 0.0)],
-                s,
-            );
-            p.line_segment(
-                [r.min + Vec2::new(6.0, 0.0), r.min + Vec2::new(10.0, 4.0)],
-                s,
-            );
-        }
-        Icon::Demo => {
-            // A small pulse.
-            let at = |x: f32, y: f32| pos2(r.left() + x * r.width(), r.top() + y * r.height());
-            p.add(egui::Shape::line(
-                vec![
-                    at(0.0, 0.6),
-                    at(0.3, 0.6),
-                    at(0.42, 0.25),
-                    at(0.56, 0.95),
-                    at(0.7, 0.0),
-                    at(0.8, 0.6),
-                    at(1.0, 0.6),
-                ],
-                s,
-            ));
-        }
-    }
+    p.with_clip_rect(rect)
+        .galley(pos2(x, rect.top() + 41.0), galley, small);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The app icon: a teal pulse on a dark tile (as `assets/icon.svg`).
@@ -536,17 +480,21 @@ fn recent_row(ui: &mut egui::Ui, p: &Path) -> egui::Response {
     let there = p.is_file();
     let painter = ui.painter();
     if r.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(8), Color32::from_rgb(30, 35, 44));
+        painter.rect_filled(rect, 0.0, theme::HOVER);
     }
-    let dot = pos2(rect.left() + 18.0, rect.center().y);
-    painter.circle_filled(dot, 4.0, if there { TEAL } else { LINE });
-    painter.text(
-        pos2(rect.left() + 34.0, rect.center().y - 8.0),
-        egui::Align2::LEFT_CENTER,
-        &name,
-        egui::FontId::proportional(15.0),
-        if there { TEXT } else { MUTED },
-    );
+    let block = Rect::from_min_size(rect.min, Vec2::new(44.0, rect.height()));
+    let (icon, ink) = if there {
+        (Icon::File, TEAL)
+    } else {
+        (Icon::Warning, theme::WARN)
+    };
+    painter.rect_filled(block, 0.0, ui_kit::mix(c::BG2, ink, 0.14));
+    ui_buttons::paint(painter, block.shrink(14.0), icon, ink);
+    let x = block.right() + 12.0;
+    let room = rect.right() - 150.0 - x;
+    let ink = if there { c::TEXT_STRONG } else { MUTED };
+    let g = look::cut(painter, &name, 15.0, ink, room);
+    painter.galley(pos2(x, rect.top() + 5.0), g, ink);
     let place = p
         .parent()
         .map(|d| d.display().to_string())
@@ -556,13 +504,8 @@ fn recent_row(ui: &mut egui::Ui, p: &Path) -> egui::Response {
     } else {
         format!("Missing - {place}")
     };
-    painter.text(
-        pos2(rect.left() + 34.0, rect.center().y + 9.0),
-        egui::Align2::LEFT_CENTER,
-        place,
-        egui::FontId::proportional(12.0),
-        MUTED,
-    );
+    let g = look::cut(painter, &place, ts::META, MUTED, room);
+    painter.galley(pos2(x, rect.top() + 25.0), g, MUTED);
     let when = std::fs::metadata(p)
         .and_then(|m| m.modified())
         .ok()
@@ -592,7 +535,7 @@ fn path_field(ui: &mut egui::Ui, p: &Path, empty: &str) {
     Frame::new()
         .fill(theme::BG)
         .stroke(Stroke::new(1.0, LINE))
-        .corner_radius(CornerRadius::same(6))
+        .corner_radius(CornerRadius::same(r::M))
         .inner_margin(Margin::symmetric(8, 4))
         .show(ui, |ui| {
             ui.set_width(300.0);
@@ -604,9 +547,9 @@ fn path_field(ui: &mut egui::Ui, p: &Path, empty: &str) {
 
 fn form_card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
     Frame::new()
-        .fill(Color32::from_rgba_premultiplied(16, 19, 25, 242))
+        .fill(c::BG2)
         .stroke(Stroke::new(1.0, LINE))
-        .corner_radius(CornerRadius::same(16))
+        .corner_radius(CornerRadius::same(r::M))
         .inner_margin(Margin::symmetric(28, 24))
         .show(ui, |ui| {
             ui.set_max_width(640.0);

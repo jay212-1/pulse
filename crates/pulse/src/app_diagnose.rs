@@ -4,7 +4,10 @@
 //! traceroute. Tools run only on a click.
 
 use crate::app::{ago, now_ms, App};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, Icon};
+use crate::ui_kit::{self, c as col, r as rad, ts};
 use egui::{pos2, vec2, RichText, Sense, Stroke};
 use pulse_core::discovery::Net;
 use pulse_core::history::Series;
@@ -101,10 +104,10 @@ pub fn graph(
         )
     });
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 6.0, theme::CARD);
+    p.rect_filled(rect, rad::M, col::BG0);
     p.rect_stroke(
         rect,
-        6.0,
+        rad::M,
         Stroke::new(1.0, theme::LINE),
         egui::StrokeKind::Inside,
     );
@@ -171,9 +174,15 @@ pub fn graph(
             4.0,
         );
         p.extend(dashes);
+        // Near the top the text goes below its line, off the value above.
+        let (yt, align) = if yy - plot.top() < 14.0 {
+            (yy + 2.0, egui::Align2::RIGHT_TOP)
+        } else {
+            (yy - 2.0, egui::Align2::RIGHT_BOTTOM)
+        };
         p.text(
-            pos2(plot.right() - 2.0, yy - 2.0),
-            egui::Align2::RIGHT_BOTTOM,
+            pos2(plot.right() - 2.0, yt),
+            align,
             format!(
                 "{} {}",
                 if upper { "limit" } else { "minimum" },
@@ -224,6 +233,29 @@ pub fn graph(
     }
 }
 
+/// Height of a row in the device list.
+const ROW: f32 = 28.0;
+
+/// A device in the list on the left; true if clicked.
+fn device_row(ui: &mut egui::Ui, status: Status, name: &str, on: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
+    let p = ui.painter();
+    look::row_back(p, rect, on, resp.hovered() || resp.has_focus());
+    let sym =
+        egui::Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(15.0, 15.0));
+    theme::status_symbol(p, sym, status);
+    let ink = if on { col::TEXT_STRONG } else { theme::TEXT };
+    let g = look::cut(p, name, ts::BODY, ink, rect.right() - sym.right() - 14.0);
+    p.galley(
+        pos2(sym.right() + 9.0, rect.center().y - g.size().y / 2.0),
+        g,
+        ink,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
 impl App {
     pub(crate) fn diagnose_page(&mut self, ui: &mut egui::Ui) {
         let Some(m) = &self.monitor else { return };
@@ -245,31 +277,33 @@ impl App {
         let id = self.selected;
         egui::Panel::left("diagnose_list")
             .resizable(false)
-            .exact_size(230.0)
+            .exact_size(212.0)
             .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                 right: 12,
                 ..Default::default()
             }))
             .show(ui, |ui| {
-                ui.label(RichText::new("Devices").small().color(theme::MUTED));
+                look::group(ui, "Devices");
+                ui.add_space(2.0);
                 egui::ScrollArea::vertical()
                     .id_salt("diagnose_devices")
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for t in &list {
-                            ui.horizontal(|ui| {
-                                let (r, _) =
-                                    ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                                theme::status_symbol(ui.painter(), r, t.status);
-                                if ui.selectable_label(id == Some(t.id), &t.name).clicked() {
-                                    self.selected = Some(t.id);
-                                }
-                            });
+                    .show_rows(ui, ROW, list.len(), |ui, range| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for t in &list[range] {
+                            if device_row(ui, t.status, &t.name, id == Some(t.id)) {
+                                self.selected = Some(t.id);
+                            }
                         }
                     });
             });
         let Some(id) = self.selected else {
-            ui.label(RichText::new("No devices.").color(theme::MUTED));
+            look::empty(
+                ui,
+                Icon::Pulse,
+                "No devices yet",
+                "Add them in the inventory (Check > Inventory).",
+            );
             return;
         };
         let data = m.with(|s| {
@@ -295,7 +329,10 @@ impl App {
             .map(|n| n.net())
             .collect();
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin {
+                left: 14,
+                ..Default::default()
+            }))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("diagnose_detail")
@@ -319,13 +356,14 @@ impl App {
             theme::status_symbol(ui.painter(), r, st.status);
             ui.label(
                 RichText::new(&d.name)
-                    .size(crate::ui_kit::ts::HEADING)
-                    .color(crate::ui_kit::c::TEXT_STRONG),
+                    .size(ts::HEADING)
+                    .color(col::TEXT_STRONG),
             );
-            ui.label(RichText::new(st.status.label()).strong().color(color));
+            let mut text = st.status.label().to_string();
             if !st.cause.is_empty() {
-                ui.label(RichText::new(&st.cause).color(color));
+                text = format!("{text}: {}", st.cause);
             }
+            ui_kit::line(ui, RichText::new(text).color(color));
         });
         ui.label(
             RichText::new(format!(
@@ -346,15 +384,25 @@ impl App {
             .color(theme::MUTED),
         );
         ui.horizontal(|ui| {
-            if ui.button("Check now").clicked() {
+            if ui.add(button(Icon::Refresh, "Check now").small()).clicked() {
                 if let Some(m) = &self.monitor {
                     m.check_now(Some(d.id));
                 }
             }
-            ui.label(RichText::new("Graphs:").color(theme::MUTED));
-            for mins in [5u32, 15, 60] {
-                ui.selectable_value(&mut self.diagnose.minutes, mins, format!("{mins} min"));
-            }
+            ui.add_space(8.0);
+            ui.label(RichText::new("Graphs over the last").color(theme::MUTED));
+            egui::ComboBox::from_id_salt("graph_minutes")
+                .selected_text(format!("{} min", self.diagnose.minutes))
+                .width(80.0)
+                .show_ui(ui, |ui| {
+                    for mins in [5u32, 15, 60] {
+                        ui.selectable_value(
+                            &mut self.diagnose.minutes,
+                            mins,
+                            format!("{mins} min"),
+                        );
+                    }
+                });
         });
         ui.add_space(8.0);
 
@@ -368,13 +416,17 @@ impl App {
         let hints = pulse_core::hints::hints(d, &refs, nets);
         if !hints.is_empty() {
             egui::Frame::new()
-                .fill(theme::ACCENT.gamma_multiply(0.08))
-                .stroke(Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.5)))
-                .corner_radius(crate::ui_kit::r::M)
+                .fill(ui_kit::mix(col::BG1, theme::ACCENT, 0.10))
+                .stroke(Stroke::new(1.0, ui_kit::mix(col::BG1, theme::ACCENT, 0.4)))
+                .corner_radius(rad::M)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new("What to look at").small().color(theme::MUTED));
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                        crate::ui_buttons::paint(ui.painter(), r, Icon::Info, theme::ACCENT);
+                        ui.label(ui_kit::strong("What to look at"));
+                    });
                     for h in &hints {
                         ui.label(format!("\u{2022} {h}"));
                     }
@@ -385,10 +437,7 @@ impl App {
         let since = now.saturating_sub(u64::from(self.diagnose.minutes) * 60_000);
         for c in d.checks.iter().filter(|c| c.enabled) {
             let cs = st.checks.get(&c.id);
-            egui::Frame::new()
-                .fill(theme::PANEL)
-                .stroke(Stroke::new(1.0, theme::LINE))
-                .corner_radius(crate::ui_kit::r::M)
+            ui_kit::card()
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -398,21 +447,20 @@ impl App {
                         theme::status_symbol(ui.painter(), r, s);
                         ui.label(RichText::new(c.kind.label()).strong());
                         if let Some(r) = cs.and_then(|x| x.last.as_ref()) {
-                            ui.label(&r.message);
-                            ui.label(
-                                RichText::new(format!(
-                                    "checks: {} · via {}",
-                                    r.depth.label(),
-                                    r.via
-                                ))
-                                .small()
-                                .color(theme::MUTED),
-                            );
-                        }
-                        if let Some(at) = cs.and_then(|x| x.last_at) {
-                            ui.label(RichText::new(ago(now, at)).small().color(theme::MUTED));
+                            ui_kit::line(ui, &r.message);
                         }
                     });
+                    if let Some(r) = cs.and_then(|x| x.last.as_ref()) {
+                        let mut text = format!("Checks: {}", r.depth.label());
+                        if !r.via.is_empty() {
+                            text = format!("{text} · via {}", r.via);
+                        }
+                        if let Some(at) = cs.and_then(|x| x.last_at) {
+                            text = format!("{text} · {}", ago(now, at));
+                        }
+                        ui.label(ui_kit::meta(text))
+                            .on_hover_text(r.depth.meaning());
+                    }
                     for (mm, limit) in metrics(c) {
                         let s = series
                             .iter()
@@ -439,14 +487,15 @@ impl App {
 
         // Tools.
         ui.add_space(6.0);
-        ui.label(RichText::new("Tools").small().color(theme::MUTED));
+        look::group(ui, "Tools");
+        ui.add_space(2.0);
         let host = d.address.trim().to_string();
         let usable = pulse_net::tools::valid_host(&host);
         ui.horizontal(|ui| {
             ui.label("TCP port");
             ui.add(egui::DragValue::new(&mut self.diagnose.port).range(1..=65535));
             if ui
-                .add_enabled(usable, egui::Button::new("Test port"))
+                .add_enabled(usable, button(Icon::Link, "Test port").small())
                 .on_hover_text("Opens one connection and closes it again; nothing is sent")
                 .clicked()
             {
@@ -472,7 +521,7 @@ impl App {
                         .ok()
                         .and_then(|g| g.clone())
                         .unwrap_or_else(|| "testing…".into());
-                    ui.label(RichText::new(text).monospace());
+                    ui_kit::line(ui, RichText::new(text).monospace());
                 }
             }
         });
@@ -483,7 +532,10 @@ impl App {
                 .as_ref()
                 .is_some_and(|(_, t)| !t.is_done());
             if ui
-                .add_enabled(usable && !running, egui::Button::new("Traceroute"))
+                .add_enabled(
+                    usable && !running,
+                    button(Icon::Network, "Traceroute").small(),
+                )
                 .on_hover_text("The route to the device, hop by hop (the system's traceroute)")
                 .clicked()
             {
@@ -500,8 +552,9 @@ impl App {
             if *tid == d.id {
                 let text = t.text();
                 egui::Frame::new()
-                    .fill(crate::ui_kit::c::BG0)
-                    .corner_radius(crate::ui_kit::r::M)
+                    .fill(col::BG0)
+                    .stroke(Stroke::new(1.0, theme::LINE))
+                    .corner_radius(rad::M)
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());

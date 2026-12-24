@@ -3,7 +3,10 @@
 //! The only place where Pulse changes a device, and only on a click.
 
 use crate::app::{now_ms, App};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, Icon};
+use crate::ui_kit;
 use egui::RichText;
 use pulse_core::model::{CheckKind, Device, Id};
 use pulse_core::player::{self, Change, Fit, Status};
@@ -133,12 +136,9 @@ impl App {
             .map(|(_, e)| e.clone());
 
         ui.add_space(10.0);
-        ui.label(RichText::new("NDI Screen").small().color(theme::MUTED));
+        look::group(ui, "NDI Screen");
         let mut change: Option<Change> = None;
-        egui::Frame::new()
-            .fill(theme::CARD)
-            .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .corner_radius(crate::ui_kit::r::M)
+        ui_kit::card()
             .inner_margin(egui::Margin::symmetric(10, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -162,7 +162,7 @@ impl App {
                             };
                             egui::ComboBox::from_id_salt(("player_source", d.id))
                                 .selected_text(shown)
-                                .width(260.0)
+                                .width(236.0)
                                 .show_ui(ui, |ui| {
                                     if ui
                                         .selectable_label(s.source.is_empty(), "None (black)")
@@ -211,7 +211,7 @@ impl App {
                             };
                             egui::ComboBox::from_id_salt(("player_display", d.id))
                                 .selected_text(shown)
-                                .width(260.0)
+                                .width(236.0)
                                 .show_ui(ui, |ui| {
                                     if ui
                                         .selectable_label(s.display.is_empty(), "Automatic")
@@ -243,7 +243,7 @@ impl App {
                             ui.label(RichText::new("Picture").color(theme::MUTED));
                             egui::ComboBox::from_id_salt(("player_fit", d.id))
                                 .selected_text(s.fit.label())
-                                .width(260.0)
+                                .width(236.0)
                                 .show_ui(ui, |ui| {
                                     for f in Fit::ALL {
                                         if ui.selectable_label(f == s.fit, f.label()).clicked() {
@@ -257,27 +257,25 @@ impl App {
                             ui.end_row();
                         });
                     ui.horizontal(|ui| {
-                        let mut output = s.output;
                         if ui
-                            .checkbox(&mut output, "Output on")
+                            .add(button(Icon::Screen, "Output").selected(s.output).small())
                             .on_hover_text("Off: the display shows the computer's desktop")
-                            .changed()
+                            .clicked()
                         {
                             change = Some(Change {
-                                output: Some(output),
+                                output: Some(!s.output),
                                 ..Change::default()
                             });
                         }
-                        let mut test = s.test;
                         if ui
-                            .checkbox(&mut test, "Test pattern")
+                            .add(button(Icon::Image, "Test pattern").selected(s.test).small())
                             .on_hover_text(
                                 "Colour bars instead of the source, to find the right display",
                             )
-                            .changed()
+                            .clicked()
                         {
                             change = Some(Change {
-                                test: Some(test),
+                                test: Some(!s.test),
                                 ..Change::default()
                             });
                         }

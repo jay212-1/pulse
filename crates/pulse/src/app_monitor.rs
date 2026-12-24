@@ -2,8 +2,11 @@
 //! tile per device, grouped by area (or sorted by status or name), with a
 //! search, "problems only" and the area chosen in the navigation.
 
-use crate::app::{ago, clock, now_ms, App, Sort};
+use crate::app::{ago, now_ms, when, App, Sort};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, icon_only, Icon};
+use crate::ui_kit::{self, c, r, ts};
 use egui::{pos2, vec2, CornerRadius, Rect, RichText, Sense, Stroke};
 use pulse_core::model::{Criticality, Id};
 use pulse_core::status::{Ms, Overview};
@@ -28,7 +31,9 @@ pub struct Tile {
 }
 
 pub const TILE_W: f32 = 232.0;
-pub const TILE_H: f32 = 96.0;
+pub const TILE_H: f32 = 78.0;
+/// The status block of a tile.
+const BLOCK_W: f32 = 46.0;
 const GAP: f32 = 10.0;
 
 /// What a light without a reason means.
@@ -125,31 +130,29 @@ impl App {
         });
         if tiles.is_empty() {
             let empty = self.profile().is_some_and(|p| p.devices.is_empty());
-            ui.add_space(30.0);
-            ui.vertical_centered(|ui| {
-                if empty {
-                    ui.label(
-                        RichText::new("No devices yet.")
-                            .size(crate::ui_kit::ts::TITLE)
-                            .color(theme::MUTED),
-                    );
-                    if ui.button("Add devices in the inventory").clicked() {
-                        self.page = crate::app::Page::Inventory;
-                    }
-                } else if f.problems_only {
-                    ui.label(
-                        RichText::new("No problems.")
-                            .size(crate::ui_kit::ts::TITLE)
-                            .color(theme::OK),
-                    );
-                } else {
-                    ui.label(
-                        RichText::new("Nothing matches the filter.")
-                            .size(crate::ui_kit::ts::TITLE)
-                            .color(theme::MUTED),
-                    );
+            if empty {
+                look::empty(
+                    ui,
+                    Icon::Table,
+                    "No devices yet",
+                    "Pulse watches what is in the inventory of this profile.",
+                );
+                if ui
+                    .add(button(Icon::Plus, "Add devices in the inventory").primary())
+                    .clicked()
+                {
+                    self.page = crate::app::Page::Inventory;
                 }
-            });
+            } else if f.problems_only {
+                look::empty(ui, Icon::Check, "No problems", "");
+            } else {
+                look::empty(
+                    ui,
+                    Icon::Search,
+                    "Nothing matches",
+                    "Change the search or show all areas.",
+                );
+            }
             return;
         }
         let sort = self.tiles.sort;
@@ -169,7 +172,12 @@ impl App {
                             let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                             theme::status_symbol(ui.painter(), r, *light);
                             ui.label(
-                                RichText::new(area.as_str()).color(crate::ui_kit::c::TEXT_STRONG),
+                                RichText::new(if area.trim().is_empty() {
+                                    "(no area)"
+                                } else {
+                                    area
+                                })
+                                .color(c::TEXT_STRONG),
                             );
                             ui.label(
                                 RichText::new(light.label())
@@ -212,117 +220,124 @@ impl App {
         }
     }
 
-    /// The overall light: symbol and word, the reasons, the counts.
+    /// The overall light: a filled block with the symbol, beside it the word,
+    /// the reasons and the counts.
     fn light_header(&mut self, ui: &mut egui::Ui, o: &Overview, now: Ms) {
-        let color = theme::status_color(o.light);
-        let frame = egui::Frame::new()
-            .fill(crate::ui_kit::c::dim(color))
-            .stroke(Stroke::new(2.0, color.gamma_multiply(0.8)))
-            .corner_radius(CornerRadius::same(crate::ui_kit::r::M))
-            .inner_margin(egui::Margin::symmetric(18, 14));
-        let headline = o.reasons.first().map(|r| r.text(&clock(r.since)));
-        frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let (r, resp) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-                resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Image,
-                        true,
-                        format!(
-                            "Overall: {}{}",
-                            o.light.label(),
-                            headline
-                                .as_ref()
-                                .map(|h| format!(" – {h}"))
-                                .unwrap_or_default()
-                        ),
-                    )
-                });
-                theme::status_symbol(ui.painter(), r, o.light);
-                ui.add_space(10.0);
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(theme::light_title(o.light))
-                            .size(30.0)
-                            .strong()
-                            .color(color),
-                    );
-                    match &headline {
-                        Some(h) => {
-                            ui.label(
-                                RichText::new(h)
-                                    .size(crate::ui_kit::ts::TITLE)
-                                    .color(crate::ui_kit::c::TEXT_STRONG),
-                            );
-                        }
-                        None => {
-                            ui.label(RichText::new(calm_text(o)).color(theme::MUTED));
-                        }
-                    }
-                    let more = o.reasons.len().saturating_sub(1);
-                    for r in o.reasons.iter().skip(1).take(3) {
-                        ui.label(
-                            RichText::new(r.text(&clock(r.since)))
-                                .size(12.0)
-                                .color(theme::MUTED),
+        const BLOCK: f32 = 112.0;
+        let headline = o.reasons.first().map(|r| r.text(&when(now, r.since)));
+        let mut lines: Vec<String> = o
+            .reasons
+            .iter()
+            .skip(1)
+            .take(if o.reasons.len() > 3 { 1 } else { 2 })
+            .map(|r| r.text(&when(now, r.since)))
+            .collect();
+        let more = o.reasons.len().saturating_sub(1 + lines.len());
+        if more > 0 {
+            lines.push(format!("and {more} more"));
+        }
+        if !o.acked.is_empty() && lines.len() < 2 {
+            let names: Vec<_> = o.acked.iter().map(|r| r.name.as_str()).collect();
+            lines.push(format!("Acknowledged (not counted): {}", names.join(", ")));
+        }
+        let what = headline.clone().unwrap_or_else(|| calm_text(o));
+        light_frame(ui, o.light, BLOCK, |ui| {
+            ui.horizontal_top(|ui| {
+                // Beside an open detail panel in a small window: the words first.
+                let counts = ui.available_width() > 360.0;
+                let text_w = ui.available_width() - if counts { 112.0 } else { 0.0 };
+                ui.allocate_ui_with_layout(
+                    vec2(text_w, BLOCK),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_width(text_w);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add_space(8.0);
+                        ui_kit::line(
+                            ui,
+                            RichText::new(theme::light_title(o.light))
+                                .size(30.0)
+                                .color(theme::status_color(o.light)),
                         );
-                    }
-                    if more > 3 {
-                        ui.label(
-                            RichText::new(format!("and {} more", more - 3))
-                                .size(12.0)
-                                .color(theme::MUTED),
+                        ui_kit::line(
+                            ui,
+                            RichText::new(&what).size(ts::TITLE).color(c::TEXT_STRONG),
                         );
-                    }
-                    if !o.acked.is_empty() {
-                        let names: Vec<_> = o.acked.iter().map(|r| r.name.as_str()).collect();
-                        ui.label(
-                            RichText::new(format!(
-                                "Acknowledged (not counted): {}",
-                                names.join(", ")
-                            ))
-                            .size(12.0)
-                            .color(theme::MUTED),
-                        );
-                    }
-                });
-                ui.add_space((ui.available_width() - 130.0).max(0.0));
-                {
-                    let c = o.counts;
-                    ui.vertical(|ui| {
-                        for (n, s) in [
-                            (c.ok, Status::Ok),
-                            (c.warn, Status::Warn),
-                            (c.down, Status::Down),
-                            (c.unknown, Status::Unknown),
-                        ] {
-                            ui.horizontal(|ui| {
-                                let (r, _) =
-                                    ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                                theme::status_symbol(ui.painter(), r, s);
-                                ui.label(
-                                    RichText::new(format!("{n} {}", s.label()))
-                                        .size(12.0)
-                                        .color(theme::MUTED),
-                                );
-                            });
+                        for l in &lines {
+                            ui_kit::line(ui, ui_kit::meta(l));
                         }
-                    });
+                    },
+                );
+                if !counts {
+                    return;
                 }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.add_space(14.0);
+                    let n = o.counts;
+                    for (n, s) in [
+                        (n.ok, Status::Ok),
+                        (n.warn, Status::Warn),
+                        (n.down, Status::Down),
+                        (n.unknown, Status::Unknown),
+                    ] {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                            theme::status_symbol(ui.painter(), r, s);
+                            ui.label(ui_kit::meta(format!("{n} {}", s.label())).color(if n > 0 {
+                                theme::TEXT
+                            } else {
+                                c::TEXT3
+                            }));
+                        });
+                    }
+                });
             });
+        })
+        .widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Image,
+                true,
+                format!(
+                    "Overall: {}{}",
+                    o.light.label(),
+                    headline
+                        .as_ref()
+                        .map(|h| format!(" – {h}"))
+                        .unwrap_or_default()
+                ),
+            )
         });
-        let _ = now;
     }
 
     fn tile_filter(&mut self, ui: &mut egui::Ui) {
+        // Beside an open detail panel in a small window: symbols only.
+        let small = ui.available_width() < 600.0;
+        let named = |icon, name: &str| {
+            if small {
+                icon_only(icon, name)
+            } else {
+                button(icon, name)
+            }
+        };
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.tiles.text)
-                    .hint_text("Search name, address, area")
-                    .desired_width(240.0),
+                    .hint_text(if small {
+                        "Search"
+                    } else {
+                        "Search name, address, area"
+                    })
+                    .desired_width(if small { 90.0 } else { 200.0 }),
             );
-            ui.checkbox(&mut self.tiles.problems_only, "Problems only");
+            let only = self.tiles.problems_only;
+            if ui
+                .add(named(Icon::Warning, "Problems only").selected(only).small())
+                .clicked()
+            {
+                self.tiles.problems_only = !only;
+            }
             egui::ComboBox::from_id_salt("tile_sort")
                 .selected_text(self.tiles.sort.label())
                 .show_ui(ui, |ui| {
@@ -330,19 +345,22 @@ impl App {
                         ui.selectable_value(&mut self.tiles.sort, s, s.label());
                     }
                 });
-            if let Some(a) = self.tiles.area.clone() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .button(format!("Area: {a}  x"))
-                    .on_hover_text("Show all areas")
+                    .add(named(Icon::Refresh, "Check all now").small())
                     .clicked()
                 {
-                    self.tiles.area = None;
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Check all now").clicked() {
                     if let Some(m) = &self.monitor {
                         m.check_now(None);
+                    }
+                }
+                if let Some(a) = self.tiles.area.clone() {
+                    if ui
+                        .add(named(Icon::Close, &a).quiet().small())
+                        .on_hover_text(format!("Only {a}: show all areas"))
+                        .clicked()
+                    {
+                        self.tiles.area = None;
                     }
                 }
             });
@@ -370,127 +388,147 @@ impl App {
     }
 }
 
-/// One device tile: status bar and symbol, name, address, key value, and
-/// "seen …" or "down since …".
+/// A light in its frame: the filled status block on the left, `add` beside it. The response is
+/// the block's.
+pub(crate) fn light_frame(
+    ui: &mut egui::Ui,
+    light: Status,
+    block: f32,
+    add: impl FnOnce(&mut egui::Ui),
+) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), block), Sense::hover());
+    let color = theme::status_color(light);
+    let left = Rect::from_min_size(rect.min, vec2(block, block));
+    let corner = CornerRadius::same(r::M);
+    ui.painter().rect(
+        rect,
+        corner,
+        c::dim(color),
+        Stroke::new(2.0, ui_kit::mix(c::BG1, color, 0.6)),
+        egui::StrokeKind::Inside,
+    );
+    let corner = CornerRadius {
+        ne: 0,
+        se: 0,
+        ..corner
+    };
+    theme::status_block(ui.painter(), left, corner, light, true, block * 0.58);
+    let inner = Rect::from_min_max(
+        pos2(left.right() + 18.0, rect.top()),
+        pos2(rect.right() - 12.0, rect.bottom()),
+    );
+    // A child of its own: what it holds must not move what comes below.
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt("light_text").max_rect(inner));
+    child.set_clip_rect(ui.clip_rect().intersect(rect));
+    add(&mut child);
+    ui.interact(left, ui.scope_id().with("light_block"), Sense::hover())
+}
+
+/// One device tile, built like the buttons: a block with the status on the
+/// left (filled for a problem, a tint when all is well), beside it name,
+/// address, key value, and "seen …" or "since …".
 fn tile(ui: &mut egui::Ui, t: &Tile, w: f32, selected: bool, now: Ms) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(w, TILE_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, TILE_H), Sense::click());
     let label = format!(
         "Device {}: {}{}",
         t.name,
         t.status.label(),
         if t.acked { " (acknowledged)" } else { "" }
     );
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &label));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &label));
+    if !ui.is_rect_visible(rect) {
+        return resp;
+    }
     let p = ui.painter();
     let color = theme::status_color(t.status);
-    let fill = if r.hovered() {
-        theme::HOVER
-    } else {
-        theme::CARD
+    let problem = matches!(t.status, Status::Down | Status::Warn) && !t.acked;
+    let hot = resp.hovered() || resp.has_focus();
+    let fill = match (selected, hot, problem) {
+        (true, _, _) => theme::SELECT,
+        (_, true, _) => theme::HOVER,
+        (_, _, true) => c::dim(color),
+        _ => theme::CARD,
     };
     let stroke = if selected {
         Stroke::new(2.0, theme::ACCENT)
-    } else if matches!(t.status, Status::Down | Status::Warn) && !t.acked {
-        Stroke::new(1.0, color.gamma_multiply(0.7))
+    } else if problem {
+        Stroke::new(1.0, ui_kit::mix(c::BG1, color, 0.6))
     } else {
         Stroke::new(1.0, theme::LINE)
     };
-    p.rect(
-        rect,
-        CornerRadius::same(crate::ui_kit::r::M),
-        fill,
-        stroke,
-        egui::StrokeKind::Inside,
-    );
-    // Status bar on the left (dimmed when acknowledged).
-    let bar = Rect::from_min_size(rect.min + vec2(1.0, 1.0), vec2(3.0, rect.height() - 2.0));
-    p.rect_filled(
-        bar,
-        CornerRadius {
-            nw: 3,
-            sw: 3,
-            ne: 0,
-            se: 0,
-        },
-        if t.acked {
-            color.gamma_multiply(0.4)
-        } else {
-            color
-        },
-    );
-    let x = rect.left() + 16.0;
-    let sym = Rect::from_center_size(pos2(x + 8.0, rect.top() + 20.0), vec2(16.0, 16.0));
-    theme::status_symbol(p, sym, t.status);
-    let name_w = w - 16.0 - 26.0 - 48.0;
-    let name = p.layout(
-        t.name.clone(),
-        egui::FontId::proportional(15.0),
-        if t.enabled { theme::TEXT } else { theme::MUTED },
-        name_w,
-    );
-    let name_galley = if name.rows.len() > 1 {
-        // Keep it to one line.
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            t.name.clone(),
-            egui::FontId::proportional(15.0),
-            theme::TEXT,
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(name_w);
-        p.layout_job(job)
-    } else {
-        name
+    let corner = CornerRadius::same(r::M);
+    p.rect_filled(rect, corner, fill);
+    let block = Rect::from_min_size(rect.min, vec2(BLOCK_W, rect.height()));
+    let left = CornerRadius {
+        ne: 0,
+        se: 0,
+        ..corner
     };
-    p.galley(pos2(x + 24.0, rect.top() + 11.0), name_galley, theme::TEXT);
-    let tag = match (t.acked, t.criticality) {
-        (true, _) => Some(("Acknowledged", theme::MUTED)),
-        (false, Criticality::Critical) => Some(("Critical", theme::TEXT)),
-        (false, Criticality::Optional) => Some(("Optional", theme::MUTED)),
+    theme::status_block(p, block, left, t.status, problem, 24.0);
+    p.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
+
+    let x = block.right() + 11.0;
+    let right = rect.right() - 10.0;
+    let small = |text: &str, color| look::cut(p, text, ts::META, color, (right - x) * 0.6);
+    // First line: the name, and what is special about the device.
+    let mut name_right = right;
+    let tag = match (t.acked, t.enabled, t.criticality) {
+        (_, false, _) => Some(("Not checked", theme::MUTED)),
+        (true, ..) => Some(("Acknowledged", theme::MUTED)),
+        (_, _, Criticality::Critical) => Some(("Critical", theme::TEXT)),
+        (_, _, Criticality::Optional) => Some(("Optional", theme::MUTED)),
         _ => None,
     };
-    if let Some((tag, c)) = tag {
-        p.text(
-            pos2(rect.right() - 10.0, rect.top() + 12.0),
-            egui::Align2::RIGHT_TOP,
-            tag,
-            egui::FontId::proportional(12.0),
-            c,
-        );
+    if let Some((tag, ink)) = tag {
+        let g = small(tag, ink);
+        name_right -= g.size().x + 8.0;
+        p.galley(pos2(right - g.size().x, rect.top() + 12.0), g, ink);
     }
-    p.text(
-        pos2(x, rect.top() + 40.0),
-        egui::Align2::LEFT_TOP,
-        if t.address.is_empty() {
-            "no address"
-        } else {
-            &t.address
-        },
-        egui::FontId::monospace(12.0),
-        theme::MUTED,
-    );
-    // Bottom line: the value, or why it is not OK.
-    let (left, lc) = match t.status {
-        Status::Ok => (t.metric.clone().unwrap_or_default(), theme::TEXT),
-        Status::Unknown => (t.cause.clone(), theme::MUTED),
-        _ => (t.cause.clone(), color),
+    let ink = if t.enabled {
+        c::TEXT_STRONG
+    } else {
+        theme::MUTED
     };
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(left, egui::FontId::proportional(14.0), lc);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(w - 16.0 - 90.0);
-    let g = p.layout_job(job);
-    p.galley(pos2(x, rect.bottom() - 26.0), g, lc);
-    let right = match t.status {
-        Status::Down | Status::Warn => format!("since {}", clock(t.since)),
+    let name = if t.name.trim().is_empty() {
+        "(no name)"
+    } else {
+        &t.name
+    };
+    let g = look::cut(p, name, 15.0, ink, name_right - x);
+    p.galley(pos2(x, rect.top() + 9.0), g, ink);
+    // Second line: the value, or why it is not OK; when.
+    let at = match t.status {
+        Status::Down | Status::Warn => format!("since {}", when(now, t.since)),
         _ => t
             .last_seen
             .map(|s| format!("seen {}", ago(now, s)))
             .unwrap_or_default(),
     };
-    p.text(
-        pos2(rect.right() - 10.0, rect.bottom() - 18.0),
-        egui::Align2::RIGHT_CENTER,
-        right,
-        egui::FontId::proportional(12.0),
+    let g = small(&at, theme::MUTED);
+    let value_right = right - g.size().x - 8.0;
+    p.galley(
+        pos2(right - g.size().x, rect.bottom() - 23.0),
+        g,
         theme::MUTED,
     );
-    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+    let (value, ink) = match t.status {
+        Status::Ok => (t.metric.clone().unwrap_or_default(), theme::TEXT),
+        Status::Unknown => (t.cause.clone(), theme::MUTED),
+        _ => (t.cause.clone(), color),
+    };
+    let g = look::cut(p, &value, ts::BODY, ink, value_right - x);
+    p.galley(pos2(x, rect.bottom() - 26.0), g, ink);
+    let address = if t.address.is_empty() {
+        "no address"
+    } else {
+        &t.address
+    };
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        address.to_string(),
+        egui::FontId::monospace(12.0),
+        theme::MUTED,
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(right - x);
+    p.galley(pos2(x, rect.top() + 31.0), p.layout_job(job), theme::MUTED);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

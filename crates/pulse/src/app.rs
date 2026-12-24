@@ -8,9 +8,12 @@ use crate::app_inventory::InventoryState;
 use crate::app_preshow::PreShowState;
 use crate::app_show::ShowState;
 use crate::app_start::StartState;
+use crate::look;
 use crate::settings::Settings;
 use crate::theme;
-use egui::{RichText, ViewportCommand};
+use crate::ui_buttons::{self, button, icon_only, Icon};
+use crate::ui_kit::{self, c, r, ts};
+use egui::{pos2, vec2, Align2, FontId, Rect, RichText, Sense, ViewportCommand};
 use pulse_core::events::Filter;
 use pulse_core::model::{Id, Profile};
 use pulse_core::status::Ms;
@@ -37,6 +40,20 @@ pub enum Page {
     History,
 }
 
+impl Page {
+    /// Its symbol, in the navigation and beside its title.
+    pub fn icon(self) -> Icon {
+        match self {
+            Page::Monitor => Icon::Grid,
+            Page::PreShow => Icon::Check,
+            Page::Inventory => Icon::Table,
+            Page::Discovery => Icon::Search,
+            Page::Log => Icon::List,
+            Page::History => Icon::Clock,
+        }
+    }
+}
+
 /// CHECK (set up and check), SHOW (calm, during the show), DIAGNOSE (graphs and tools).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -53,6 +70,13 @@ impl Mode {
             Mode::Check => "Check",
             Mode::Show => "Show",
             Mode::Diagnose => "Diagnose",
+        }
+    }
+    pub fn icon(self) -> Icon {
+        match self {
+            Mode::Check => Icon::Settings,
+            Mode::Show => Icon::Play,
+            Mode::Diagnose => Icon::Pulse,
         }
     }
     pub fn hint(self) -> &'static str {
@@ -640,6 +664,7 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| self.top_bar(ui));
+        self.problem_banner(ui);
         egui::Panel::bottom("status_bar")
             .frame(
                 egui::Frame::NONE
@@ -650,7 +675,7 @@ impl App {
         if self.mode == Mode::Check {
             egui::Panel::left("nav")
                 .resizable(false)
-                .exact_size(200.0)
+                .exact_size(208.0)
                 .frame(
                     egui::Frame::NONE
                         .fill(theme::PANEL)
@@ -668,9 +693,11 @@ impl App {
                 .selected
                 .is_some_and(|id| self.profile().is_some_and(|p| p.device(id).is_some()))
         {
+            // In a small window the lights keep at least half the room.
+            let width = (ui.available_width() * 0.5).clamp(340.0, 380.0);
             egui::Panel::right("detail")
                 .resizable(false)
-                .exact_size(380.0)
+                .exact_size(width)
                 .frame(
                     egui::Frame::NONE
                         .fill(theme::PANEL)
@@ -700,34 +727,89 @@ impl App {
             });
     }
 
+    /// The last thing that went wrong, across the window, until it is read.
+    fn problem_banner(&mut self, ui: &mut egui::Ui) {
+        let Some((text, _, _)) = self
+            .notice
+            .clone()
+            .filter(|(_, c, at)| *c == theme::ERROR && at.elapsed() < Duration::from_secs(15))
+        else {
+            return;
+        };
+        egui::Panel::top("problem_banner")
+            .frame(
+                egui::Frame::NONE
+                    .fill(c::dim(theme::ERROR))
+                    .inner_margin(egui::Margin::symmetric(12, 6)),
+            )
+            .show(ui, |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(icon_only(Icon::Close, "Hide").quiet().small())
+                        .clicked()
+                    {
+                        self.notice = None;
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                        ui_buttons::paint(ui.painter(), rect, Icon::Warning, theme::ERROR);
+                        ui.add(egui::Label::new(RichText::new(&text).color(c::TEXT_STRONG)).wrap());
+                    });
+                });
+            });
+    }
+
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Pulse").color(theme::BRAND).size(crate::ui_kit::ts::TITLE));
-            ui.separator();
-            ui.menu_button("File", |ui| self.file_menu(ui));
+            let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+            ui_buttons::paint(ui.painter(), rect, Icon::Pulse, theme::BRAND);
+            ui.label(
+                RichText::new("Pulse")
+                    .color(c::TEXT_STRONG)
+                    .size(ts::TITLE),
+            );
+            ui.add_space(6.0);
+            look::menu(ui, button(Icon::File, "File").quiet(), |ui| {
+                self.file_menu(ui);
+            });
             let Some(doc) = &self.doc else { return };
-            ui.label(RichText::new(doc.title()).color(crate::ui_kit::c::TEXT_STRONG));
-            if doc.path.is_none() {
-                ui.label(RichText::new("not saved").small().color(theme::MUTED));
-            }
-            ui.add_space(16.0);
-            for m in Mode::ALL {
-                let on = self.mode == m;
-                let b = egui::Button::new(RichText::new(m.label()).strong().color(if on {
-                    theme::ON_BRAND
+            let title = doc.title();
+            let saved = doc.path.is_some();
+            // What is on the right keeps its place, a long title is cut.
+            let room = (ui.available_width() - 640.0).max(60.0);
+            ui.scope(|ui| {
+                ui.set_max_width(room);
+                let g = look::cut(ui.painter(), &title, ts::BODY, c::TEXT_STRONG, room);
+                let (rect, resp) = ui.allocate_exact_size(g.size(), Sense::hover());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &title));
+                ui.painter().galley(rect.min, g, c::TEXT_STRONG);
+                resp.on_hover_text(if saved {
+                    title.clone()
                 } else {
-                    theme::MUTED
-                }))
-                .fill(if on { theme::BRAND } else { theme::CARD })
-                .selected(on);
-                if ui.add(b).on_hover_text(m.hint()).clicked() {
-                    self.mode = m;
-                }
+                    format!("{title} (not saved)")
+                });
+            });
+            if !saved {
+                ui.label(ui_kit::meta("not saved"));
             }
+            ui.add_space(8.0);
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for m in Mode::ALL {
+                    let on = self.mode == m;
+                    if ui
+                        .add(button(m.icon(), m.label()).selected(on))
+                        .on_hover_text(m.hint())
+                        .clicked()
+                    {
+                        self.mode = m;
+                    }
+                }
+            });
             ui.add_space(8.0);
             let on = self.show.light_window;
             if ui
-                .add(egui::Button::new("Light window").selected(on))
+                .add(button(Icon::Screen, "Light window").selected(on))
                 .on_hover_text("The traffic light in a window of its own, e.g. for a second monitor (F: fullscreen)")
                 .clicked()
             {
@@ -737,10 +819,10 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(m) = method {
                     let (text, color) = match &m {
-                        pulse_net::Method::Icmp => ("Ping: ICMP".to_string(), theme::MUTED),
-                        pulse_net::Method::Tcp { .. } => ("Ping: TCP fallback".to_string(), theme::WARN),
+                        pulse_net::Method::Icmp => ("Ping: ICMP", theme::MUTED),
+                        pulse_net::Method::Tcp { .. } => ("Ping: TCP", theme::WARN),
                     };
-                    ui.label(RichText::new(text).small().color(color)).on_hover_text(format!(
+                    ui.label(ui_kit::meta(text).color(color)).on_hover_text(format!(
                         "How Pulse pings: {}.\nICMP needs no administrator rights here; without it, Pulse tries a TCP connection to port 80 (a refused connection also proves the device is there).",
                         m.label()
                     ));
@@ -827,65 +909,64 @@ impl App {
             }),
             None => (Status::Unknown, Vec::new(), 0, 0),
         };
-        let section = |ui: &mut egui::Ui, t: &str| {
-            ui.add_space(8.0);
-            ui.label(RichText::new(t).small().color(theme::MUTED));
-        };
-        section(ui, "Show");
-        if nav_item(ui, self.page == Page::Monitor, Some(light), "Monitor") {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let monitor = self.page == Page::Monitor && self.tiles.area.is_none();
+        if nav_item(
+            ui,
+            monitor,
+            Sign::Page(Page::Monitor),
+            "Monitor",
+            "",
+            Some(light),
+        ) {
             self.page = Page::Monitor;
             self.tiles.area = None;
         }
         let preshow = match (&self.preshow.started, &self.preshow.finished) {
-            (Some(_), None) => "Pre-show check  (running)".to_string(),
-            (Some(_), Some(_)) => "Pre-show check  (done)".to_string(),
-            _ => "Pre-show check".to_string(),
+            (Some(_), None) => "runs",
+            (Some(_), Some(_)) => "done",
+            _ => "",
         };
-        if nav_item(ui, self.page == Page::PreShow, None, &preshow) {
-            self.page = Page::PreShow;
-        }
-        if nav_item(
-            ui,
-            self.page == Page::Inventory,
-            None,
-            &format!("Inventory  ({devices})"),
-        ) {
-            self.page = Page::Inventory;
-        }
         let new = self.discovered_new();
-        if nav_item(
-            ui,
-            self.page == Page::Discovery,
-            None,
-            &if new > 0 {
-                format!("Discovery  ({new} new)")
-            } else {
-                "Discovery".to_string()
-            },
-        ) {
-            self.page = Page::Discovery;
-        }
-        if nav_item(
-            ui,
-            self.page == Page::Log,
-            None,
-            &format!("Event log  ({events})"),
-        ) {
-            self.page = Page::Log;
-        }
-        if nav_item(ui, self.page == Page::History, None, "Show history") {
-            self.page = Page::History;
+        let new = if new > 0 {
+            format!("{new} new")
+        } else {
+            String::new()
+        };
+        for (page, label, count) in [
+            (Page::PreShow, "Pre-show check", preshow.to_string()),
+            (Page::Inventory, "Inventory", devices.to_string()),
+            (Page::Discovery, "Discovery", new),
+            (Page::Log, "Event log", events.to_string()),
+            (Page::History, "Show history", String::new()),
+        ] {
+            if nav_item(ui, self.page == page, Sign::Page(page), label, &count, None) {
+                self.page = page;
+            }
         }
         if !areas.is_empty() {
-            section(ui, "Areas");
-            for (area, l) in areas {
-                let on =
-                    self.page == Page::Monitor && self.tiles.area.as_deref() == Some(area.as_str());
-                if nav_item(ui, on, Some(l), &area) {
-                    self.page = Page::Monitor;
-                    self.tiles.area = if on { None } else { Some(area) };
-                }
-            }
+            ui.add_space(14.0);
+            look::group(ui, "Areas");
+            ui.add_space(2.0);
+            egui::ScrollArea::vertical()
+                .id_salt("nav_areas")
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for (area, l) in areas {
+                        let on = self.page == Page::Monitor
+                            && self.tiles.area.as_deref() == Some(area.as_str());
+                        let name = if area.trim().is_empty() {
+                            "(no area)"
+                        } else {
+                            &area
+                        };
+                        if nav_item(ui, on, Sign::Light(l), name, "", None) {
+                            self.page = Page::Monitor;
+                            self.tiles.area = if on { None } else { Some(area) };
+                        }
+                    }
+                });
         }
     }
 
@@ -917,13 +998,13 @@ impl App {
                     )
                 });
                 let small = |ui: &mut egui::Ui, t: String| {
-                    ui.label(RichText::new(t).small().color(theme::MUTED));
+                    ui.label(ui_kit::meta(t));
                 };
-                small(ui, format!("{devices} devices"));
                 small(
                     ui,
                     format!(
-                        "{} OK · {} warning · {} down · {} unknown",
+                        "{devices} device{}: {} OK, {} warning, {} down, {} unknown",
+                        if devices == 1 { "" } else { "s" },
                         counts.ok, counts.warn, counts.down, counts.unknown
                     ),
                 );
@@ -931,7 +1012,7 @@ impl App {
                 small(
                     ui,
                     format!(
-                        "Network: {:.1} packets/s, {:.1} kB/s",
+                        "{:.1} packets/s, {:.1} kB/s",
                         load.packet_rate(now),
                         load.bytes as f64 / 1024.0 / secs
                     ),
@@ -947,7 +1028,7 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut on = self.status_page.is_some();
+                let on = self.status_page.is_some();
                 let hover = if on {
                     if urls.is_empty() {
                         "Status page on, but this computer has no network address right now.".to_string()
@@ -961,20 +1042,14 @@ impl App {
                     "A read-only status page on TCP 7470 for phones and other computers of the crew. Nothing can be changed there.".to_string()
                 };
                 if ui
-                    .toggle_value(&mut on, RichText::new("Status page").small())
+                    .add(button(Icon::Link, "Status page").selected(on).height(24.0))
                     .on_hover_text(hover)
-                    .changed()
+                    .clicked()
                 {
-                    self.set_status_page(on);
+                    self.set_status_page(!on);
                 }
                 if let Some(u) = urls.first() {
-                    ui.label(RichText::new(u).small().monospace().color(theme::MUTED));
-                }
-                if let Some((text, color, at)) = &self.notice {
-                    let long = if *color == theme::ERROR { 15 } else { 6 };
-                    if at.elapsed() < Duration::from_secs(long) {
-                        ui.label(RichText::new(text).small().color(*color));
-                    }
+                    ui.label(RichText::new(u).monospace().size(ts::META).color(theme::ACCENT));
                 }
                 if let Some(d) = &self.doc {
                     let t = match (&d.path, d.dirty) {
@@ -982,49 +1057,104 @@ impl App {
                         (Some(_), true) => "Saving…",
                         (Some(_), false) => "Saved",
                     };
-                    ui.label(RichText::new(t).small().color(theme::MUTED));
+                    ui.label(ui_kit::meta(t));
+                }
+                if let Some((text, color, at)) = &self.notice {
+                    // What went wrong is in the banner on top.
+                    if *color != theme::ERROR && at.elapsed() < Duration::from_secs(6) {
+                        ui_kit::line(ui, ui_kit::meta(text).color(*color));
+                    }
                 }
             });
         });
     }
 }
 
-/// A navigation entry with an optional status symbol; true if clicked.
-fn nav_item(ui: &mut egui::Ui, on: bool, status: Option<Status>, label: &str) -> bool {
-    let w = ui.available_width();
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(w, 28.0), egui::Sense::click());
-    let text = match status {
-        Some(s) => format!("{label}: {}", s.label()),
-        None => label.to_string(),
+/// What stands in the block of a navigation entry.
+enum Sign {
+    Page(Page),
+    Light(Status),
+}
+
+/// A navigation entry, built like the buttons: a block with a symbol, the
+/// word, on the right a count or the light. True if clicked.
+fn nav_item(
+    ui: &mut egui::Ui,
+    on: bool,
+    sign: Sign,
+    label: &str,
+    count: &str,
+    light: Option<Status>,
+) -> bool {
+    const ROW: f32 = 30.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
+    let light_of = match sign {
+        Sign::Light(s) => Some(s),
+        Sign::Page(_) => light,
     };
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &text));
+    let text = match (light_of, count) {
+        (Some(s), _) => format!("{label}: {}", s.label()),
+        (None, "") => label.to_string(),
+        (None, n) => format!("{label}  ({n})"),
+    };
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &text));
     let p = ui.painter();
-    if on {
-        p.rect_filled(rect, crate::ui_kit::r::M, crate::ui_kit::c::SELECT);
-    } else if r.hovered() {
-        p.rect_filled(rect, crate::ui_kit::r::M, theme::HOVER);
+    let hot = resp.hovered() || resp.has_focus();
+    let body = match (on, hot) {
+        (true, _) => theme::SELECT,
+        (false, true) => theme::HOVER,
+        (false, false) => theme::PANEL,
+    };
+    p.rect_filled(rect, r::M, body);
+    let block = Rect::from_min_size(rect.min, vec2(ROW, ROW));
+    let left = egui::CornerRadius {
+        ne: 0,
+        se: 0,
+        ..egui::CornerRadius::same(r::M)
+    };
+    match sign {
+        Sign::Page(page) => {
+            let (fill, ink) = if on {
+                (theme::BRAND, theme::ON_BRAND)
+            } else {
+                (ui_kit::mix(theme::PANEL, theme::BRAND, 0.13), theme::BRAND)
+            };
+            p.rect_filled(block, left, fill);
+            ui_buttons::paint(p, block.shrink(8.0), page.icon(), ink);
+        }
+        Sign::Light(s) => {
+            if on {
+                ui_kit::row_edge(p, rect, theme::BRAND);
+            }
+            theme::status_symbol(p, block.shrink(7.5), s);
+        }
     }
-    let mut x = rect.left() + 8.0;
-    if let Some(s) = status {
-        let sym = egui::Rect::from_center_size(
-            egui::pos2(x + 7.0, rect.center().y),
-            egui::vec2(14.0, 14.0),
-        );
+    let ink = if on { c::TEXT_STRONG } else { theme::TEXT };
+    let mut right = rect.right() - 9.0;
+    if let Some(s) = light {
+        let sym = Rect::from_center_size(pos2(right - 7.0, rect.center().y), vec2(14.0, 14.0));
         theme::status_symbol(p, sym, s);
-        x += 22.0;
+        right -= 20.0;
     }
-    p.text(
-        egui::pos2(x, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(14.0),
-        if on {
-            crate::ui_kit::c::TEXT_STRONG
-        } else {
-            theme::TEXT
-        },
-    );
-    r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    if !count.is_empty() {
+        let g = p.text(
+            pos2(right, rect.center().y),
+            Align2::RIGHT_CENTER,
+            count,
+            FontId::proportional(ts::META),
+            if count.chars().all(|x| x.is_ascii_digit()) {
+                theme::MUTED
+            } else {
+                theme::BRAND
+            },
+        );
+        right = g.left() - 6.0;
+    }
+    let x = block.right() + 9.0;
+    let g = look::cut(p, label, ts::BODY, ink, right - x);
+    p.galley(pos2(x, rect.center().y - g.size().y / 2.0), g, ink);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }
 
 /// Unix time now, in milliseconds.
@@ -1037,6 +1167,16 @@ pub fn clock(ms: Ms) -> String {
     local(ms)
         .map(|t| t.format("%H:%M:%S").to_string())
         .unwrap_or_default()
+}
+
+/// When something happened: the time, with the day when it was not today.
+pub fn when(now: Ms, ms: Ms) -> String {
+    match (local(now), local(ms)) {
+        (Some(n), Some(t)) if n.date_naive() != t.date_naive() => {
+            t.format("%d %b %H:%M").to_string()
+        }
+        _ => clock(ms),
+    }
 }
 
 /// Local date and time for exports: "2026-11-21 21:42:05".

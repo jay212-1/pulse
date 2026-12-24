@@ -2,8 +2,11 @@
 //! for bulk changes), and for one device its fields, hysteresis and checks.
 //! Every change goes to the monitor at once and is saved shortly after.
 
-use crate::app::App;
+use crate::app::{App, Page};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, icon_only, Icon};
+use crate::ui_kit::{self, c as col, r as rad, ts};
 use egui::{vec2, RichText, Sense};
 use pulse_core::model::{
     Check, CheckKind, ConsoleModel, Criticality, Device, DeviceKind, Id, Profile, AREAS,
@@ -70,13 +73,13 @@ impl App {
             .selection
             .retain(|id| profile.device(*id).is_some());
 
-        ui.horizontal(|ui| {
-            ui.heading("Inventory");
-            ui.label(
-                RichText::new(format!("{} devices", profile.devices.len())).color(theme::MUTED),
-            );
-        });
-        ui.add_space(6.0);
+        let n = profile.devices.len();
+        look::page(
+            ui,
+            Page::Inventory.icon(),
+            "Inventory",
+            &format!("{n} device{}", if n == 1 { "" } else { "s" }),
+        );
         self.inventory_toolbar(ui, &profile);
         ui.add_space(8.0);
 
@@ -106,20 +109,9 @@ impl App {
 
     fn inventory_toolbar(&mut self, ui: &mut egui::Ui, profile: &Profile) {
         let sel: Vec<Id> = self.inventory.selection.iter().copied().collect();
-        ui.horizontal(|ui| {
-            ui.menu_button("Add from preset", |ui| {
-                for pr in Preset::ALL {
-                    if ui.button(pr.label()).on_hover_text(pr.hint()).clicked() {
-                        ui.close();
-                        let mut new = 0;
-                        self.edit(|p| new = p.add_preset(pr, pr.default_name(), ""));
-                        if new != 0 {
-                            self.inventory.select_only(new);
-                        }
-                    }
-                }
-            });
-            ui.menu_button("Add device", |ui| {
+        look::flow(ui, |ui| {
+            let b = button(Icon::Plus, "Add device").primary();
+            look::menu(ui, b, |ui| {
                 for k in DeviceKind::ALL {
                     if ui.button(k.label()).clicked() {
                         ui.close();
@@ -133,16 +125,48 @@ impl App {
                     }
                 }
             });
+            look::menu(ui, button(Icon::Plus, "Add from preset"), |ui| {
+                for pr in Preset::ALL {
+                    if ui.button(pr.label()).on_hover_text(pr.hint()).clicked() {
+                        ui.close();
+                        let mut new = 0;
+                        self.edit(|p| new = p.add_preset(pr, pr.default_name(), ""));
+                        if new != 0 {
+                            self.inventory.select_only(new);
+                        }
+                    }
+                }
+            });
             if ui
-                .button("Import from Blueprint…")
+                .add(button(Icon::Import, "Import from Blueprint…"))
                 .on_hover_text("Take over the devices of a Showtime exchange file (Blueprint: Production > Export exchange file). Devices already here only get what they lack.")
                 .clicked()
             {
                 self.import_exchange(None);
             }
+        });
+        ui.add_space(6.0);
+        // What is done with the devices that are ticked.
+        look::flow(ui, |ui| {
             let any = !sel.is_empty();
             if ui
-                .add_enabled(any, egui::Button::new("Duplicate"))
+                .add_enabled(
+                    !profile.devices.is_empty(),
+                    button(Icon::Check, "Select all").quiet().small(),
+                )
+                .clicked()
+            {
+                self.inventory.selection = profile.devices.iter().map(|d| d.id).collect();
+            }
+            if ui
+                .add_enabled(any, button(Icon::Close, "Select none").quiet().small())
+                .clicked()
+            {
+                self.inventory.selection.clear();
+                self.inventory.confirm_delete = false;
+            }
+            if ui
+                .add_enabled(any, button(Icon::Duplicate, "Duplicate").quiet().small())
                 .on_hover_text("A copy of each selected device, with its checks")
                 .clicked()
             {
@@ -156,26 +180,16 @@ impl App {
                 });
                 self.inventory.selection = made.into_iter().collect();
             }
-            if ui.add_enabled(any, egui::Button::new("Delete…")).clicked() {
-                self.inventory.confirm_delete = true;
-            }
             if ui
-                .add_enabled(!profile.devices.is_empty(), egui::Button::new("Select all"))
+                .add_enabled(any, button(Icon::Trash, "Delete…").quiet().small())
                 .clicked()
             {
-                self.inventory.selection = profile.devices.iter().map(|d| d.id).collect();
-            }
-            if any && ui.button("Select none").clicked() {
-                self.inventory.selection.clear();
-                self.inventory.confirm_delete = false;
+                self.inventory.confirm_delete = true;
             }
         });
         if self.inventory.confirm_delete && !sel.is_empty() {
             ui.add_space(6.0);
-            egui::Frame::new()
-                .fill(theme::ERROR.gamma_multiply(0.12))
-                .stroke(egui::Stroke::new(1.0, theme::ERROR))
-                .corner_radius(crate::ui_kit::r::M)
+            ui_kit::banner(theme::ERROR)
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -185,10 +199,7 @@ impl App {
                             if n == 1 { "" } else { "s" }
                         ));
                         if ui
-                            .add(
-                                egui::Button::new(RichText::new("Delete").color(theme::TEXT))
-                                    .fill(theme::ERROR.gamma_multiply(0.6)),
-                            )
+                            .add(button(Icon::Trash, "Delete").danger().small())
                             .clicked()
                         {
                             self.edit(|p| p.devices.retain(|d| !sel.contains(&d.id)));
@@ -198,7 +209,7 @@ impl App {
                             self.inventory.selection.clear();
                             self.inventory.confirm_delete = false;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.add(button(Icon::Close, "Cancel").small()).clicked() {
                             self.inventory.confirm_delete = false;
                         }
                     });
@@ -208,9 +219,11 @@ impl App {
 
     fn inventory_list(&mut self, ui: &mut egui::Ui, profile: &Profile, statuses: &[(Id, Status)]) {
         if profile.devices.is_empty() {
-            ui.add_space(20.0);
-            ui.label(
-                RichText::new("No devices yet. Add one with \"Add device\".").color(theme::MUTED),
+            look::empty(
+                ui,
+                Icon::Table,
+                "No devices yet",
+                "Add them one by one, or from a preset with its checks.",
             );
             return;
         }
@@ -220,8 +233,22 @@ impl App {
         let width = ui.available_width();
         let wide = width >= 620.0;
         let narrow = width < 470.0;
+        // Row 0 is the head.
+        let marked: Vec<bool> = std::iter::once(false)
+            .chain(
+                profile
+                    .devices
+                    .iter()
+                    .map(|d| self.inventory.selection.contains(&d.id)),
+            )
+            .collect();
         egui::Grid::new("inventory_grid")
-            .striped(true)
+            .with_row_color(move |row, _| match marked.get(row) {
+                Some(true) => Some(theme::SELECT),
+                _ if row > 0 && row % 2 == 0 => Some(theme::PANEL),
+                _ => None,
+            })
+            .min_col_width(18.0)
             .num_columns(if wide {
                 9
             } else if narrow {
@@ -249,14 +276,13 @@ impl App {
                     &["", "", "Name", "Address", "Criticality", "On", "Checks"]
                 };
                 for h in heads {
-                    ui.label(RichText::new(*h).small().color(theme::MUTED));
+                    ui.label(ui_kit::meta(*h));
                 }
                 ui.end_row();
                 for d in &profile.devices {
                     let on = self.inventory.selection.contains(&d.id);
                     let mut c = on;
-                    if ui
-                        .checkbox(&mut c, "")
+                    if look::tick_only(ui, &mut c, &format!("Select {}", d.name))
                         .on_hover_text("Select for bulk changes")
                         .changed()
                     {
@@ -274,14 +300,34 @@ impl App {
                     } else {
                         &d.name
                     };
-                    let r = ui.selectable_label(on, name);
+                    let r = ui
+                        .scope(|ui| {
+                            ui.set_max_width(if wide { 180.0 } else { 140.0 });
+                            ui.add(
+                                egui::Button::new(ui_kit::strong(name))
+                                    .frame(false)
+                                    .truncate(),
+                            )
+                        })
+                        .inner
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if r.clicked() {
                         let add = ui.input(|i| i.modifiers.command || i.modifiers.shift);
                         click = Some((d.id, add));
                     }
                     if wide {
                         ui.label(d.kind.label());
-                        ui.add(egui::Label::new(&d.area).truncate());
+                        // Its own room: a cut label alone leaves the column almost none.
+                        ui.scope(|ui| {
+                            ui.set_max_width(110.0);
+                            let cut = ui.painter().layout_no_wrap(
+                                d.area.clone(),
+                                egui::FontId::proportional(ts::BODY),
+                                theme::TEXT,
+                            );
+                            ui.set_min_width(cut.size().x.min(110.0));
+                            ui.add(egui::Label::new(&d.area).truncate());
+                        });
                     }
                     ui.label(RichText::new(&d.address).monospace());
                     if !narrow {
@@ -321,9 +367,13 @@ impl App {
         let sel: Vec<Id> = self.inventory.selection.iter().copied().collect();
         match sel.as_slice() {
             [] => {
+                look::group(ui, "Edit");
+                ui.add_space(4.0);
                 ui.label(
-                    RichText::new("Select a device to edit it, or several for bulk changes.")
-                        .color(theme::MUTED),
+                    RichText::new(
+                        "Click a device to edit it, or tick several to change them together.",
+                    )
+                    .color(theme::MUTED),
                 );
             }
             [id] => {
@@ -348,7 +398,25 @@ impl App {
 
     fn check_list(&mut self, ui: &mut egui::Ui, id: Id, profile: &Profile) {
         let Some(d) = profile.device(id) else { return };
-        ui.label(RichText::new("Checks").small().color(theme::MUTED));
+        // Beside the title: at hand however many checks there are.
+        ui.horizontal(|ui| {
+            look::group(ui, "Checks");
+            ui.add_space(8.0);
+            look::menu(ui, button(Icon::Plus, "Add check").small(), |ui| {
+                for k in CheckKind::templates() {
+                    if ui
+                        .button(k.kind_label())
+                        .on_hover_text(check_hint(&k))
+                        .clicked()
+                    {
+                        ui.close();
+                        self.edit(|p| {
+                            p.add_check(id, k.clone());
+                        });
+                    }
+                }
+            });
+        });
         let nics = self.nics();
         let mut remove = None;
         for c in &d.checks {
@@ -374,27 +442,13 @@ impl App {
                 }
             });
         }
-        ui.menu_button("Add check", |ui| {
-            for k in CheckKind::templates() {
-                if ui
-                    .button(k.kind_label())
-                    .on_hover_text(check_hint(&k))
-                    .clicked()
-                {
-                    ui.close();
-                    self.edit(|p| {
-                        p.add_check(id, k.clone());
-                    });
-                }
-            }
-        });
     }
 
     fn bulk_form(&mut self, ui: &mut egui::Ui, sel: &[Id], profile: &Profile) {
         ui.label(
             RichText::new(format!("{} devices selected", sel.len()))
-                .size(crate::ui_kit::ts::TITLE)
-                .strong(),
+                .size(ts::TITLE)
+                .color(col::TEXT_STRONG),
         );
         ui.label(RichText::new("Changes apply to all of them.").color(theme::MUTED));
         ui.add_space(10.0);
@@ -405,23 +459,30 @@ impl App {
                 }
             });
         };
-        ui.label(RichText::new("Area").color(theme::MUTED));
-        ui.horizontal_wrapped(|ui| {
-            for a in area_choices(profile) {
-                if ui.button(&a).clicked() {
-                    apply(self, &|d| d.area = a.clone());
-                }
+        look::group(ui, "Area");
+        look::flow(ui, |ui| {
+            let mut pick = None;
+            egui::ComboBox::from_id_salt("bulk_area")
+                .selected_text("Choose")
+                .width(90.0)
+                .show_ui(ui, |ui| {
+                    for a in area_choices(profile) {
+                        if ui.selectable_label(false, &a).clicked() {
+                            pick = Some(a);
+                        }
+                    }
+                });
+            if let Some(a) = pick {
+                apply(self, &|d| d.area = a.clone());
             }
-        });
-        ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.inventory.bulk_area)
                     .hint_text("Other area")
-                    .desired_width(160.0),
+                    .desired_width(100.0),
             );
             let a = self.inventory.bulk_area.trim().to_string();
             if ui
-                .add_enabled(!a.is_empty(), egui::Button::new("Set area"))
+                .add_enabled(!a.is_empty(), button(Icon::Check, "Set area").small())
                 .clicked()
             {
                 apply(self, &|d| d.area = a.clone());
@@ -429,21 +490,25 @@ impl App {
             }
         });
         ui.add_space(8.0);
-        ui.label(RichText::new("Criticality").color(theme::MUTED));
-        ui.horizontal(|ui| {
+        look::group(ui, "Criticality");
+        look::flow(ui, |ui| {
             for c in Criticality::ALL {
-                if ui.button(c.label()).clicked() {
+                if ui
+                    .add(button(criticality_icon(c), c.label()).small())
+                    .clicked()
+                {
                     apply(self, &|d| d.criticality = c);
                 }
             }
         });
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.button("Enable").clicked() {
+        look::group(ui, "Checking");
+        look::flow(ui, |ui| {
+            if ui.add(button(Icon::Eye, "Enable").small()).clicked() {
                 apply(self, &|d| d.enabled = true);
             }
             if ui
-                .button("Disable")
+                .add(button(Icon::EyeOff, "Disable").small())
                 .on_hover_text("Not checked, grey, never colours the light")
                 .clicked()
             {
@@ -452,31 +517,40 @@ impl App {
         });
         if switches(profile).next().is_some() {
             ui.add_space(8.0);
-            ui.label(RichText::new("Behind (connected to)").color(theme::MUTED));
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Nothing").clicked() {
+            look::group(ui, "Behind (connected to)");
+            look::flow(ui, |ui| {
+                if ui.add(button(Icon::Close, "Nothing").small()).clicked() {
                     apply(self, &|d| d.behind = None);
                 }
                 for s in switches(profile) {
-                    if ui.button(&s.name).clicked() {
+                    if ui
+                        .add(button(Icon::Network, s.name.as_str()).small())
+                        .clicked()
+                    {
                         apply(self, &|d| d.behind = (d.id != s.id).then_some(s.id));
                     }
                 }
             });
         }
         ui.add_space(8.0);
-        ui.label(
-            RichText::new("Wi-Fi or wired thresholds for all their checks").color(theme::MUTED),
-        );
-        ui.horizontal(|ui| {
-            if ui.button("Wired").clicked() {
+        look::group(ui, "Limits of all their checks");
+        look::flow(ui, |ui| {
+            if ui
+                .add(button(Icon::Link, "Wired").small())
+                .on_hover_text("Strict: a cable answers fast and loses nothing")
+                .clicked()
+            {
                 apply(self, &|d| {
                     d.checks
                         .iter_mut()
                         .for_each(|c| c.thresholds = pulse_core::model::Thresholds::wired())
                 });
             }
-            if ui.button("Wi-Fi").clicked() {
+            if ui
+                .add(button(Icon::Pulse, "Wi-Fi").small())
+                .on_hover_text("Tolerant: radio is slower and loses a packet now and then")
+                .clicked()
+            {
                 apply(self, &|d| {
                     d.checks
                         .iter_mut()
@@ -497,21 +571,32 @@ fn switches(p: &Profile) -> impl Iterator<Item = &Device> {
     })
 }
 
+fn criticality_icon(c: Criticality) -> Icon {
+    match c {
+        Criticality::Critical => Icon::Warning,
+        Criticality::Important => Icon::Flag,
+        Criticality::Optional => Icon::Info,
+    }
+}
+
 /// The fields of one device.
 fn device_form(ui: &mut egui::Ui, d: &mut Device, profile: &Profile, nics: &[Nic]) {
-    ui.label(
+    ui_kit::line(
+        ui,
         RichText::new(if d.name.is_empty() { "Device" } else { &d.name })
-            .size(crate::ui_kit::ts::TITLE)
-            .strong(),
+            .size(ts::TITLE)
+            .color(col::TEXT_STRONG),
     );
     ui.add_space(6.0);
+    // Beside the words on the left.
+    let room = ui.available_width() - 88.0;
     egui::Grid::new(("device_form", d.id))
         .num_columns(2)
         .spacing([12.0, 8.0])
-        .min_col_width(90.0)
+        .min_col_width(74.0)
         .show(ui, |ui| {
             let l = ui.label(RichText::new("Name").color(theme::MUTED));
-            ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(240.0)).labelled_by(l.id);
+            ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(220.0)).labelled_by(l.id);
             ui.end_row();
             ui.label(RichText::new("Kind").color(theme::MUTED));
             egui::ComboBox::from_id_salt(("kind", d.id))
@@ -539,32 +624,35 @@ fn device_form(ui: &mut egui::Ui, d: &mut Device, profile: &Profile, nics: &[Nic
             ui.add(
                 egui::TextEdit::singleline(&mut d.address)
                     .hint_text("IP address or host name")
-                    .desired_width(240.0)
+                    .desired_width(220.0)
                     .font(egui::TextStyle::Monospace),
             )
             .labelled_by(l.id);
             ui.end_row();
             ui.label(RichText::new("MAC").color(theme::MUTED));
-            ui.add(egui::TextEdit::singleline(&mut d.mac).hint_text("optional").desired_width(240.0));
+            ui.add(egui::TextEdit::singleline(&mut d.mac).hint_text("optional").desired_width(220.0));
             ui.end_row();
             ui.label(RichText::new("Interface").color(theme::MUTED));
             interface_choice(ui, ("iface", d.id), &mut d.interface, nics, "The system's choice")
                 .on_hover_text("Network interface to check from. If it is down, the checks say so instead of turning red.");
             ui.end_row();
             ui.label(RichText::new("Criticality").color(theme::MUTED));
-            ui.horizontal(|ui| {
-                for c in Criticality::ALL {
-                    ui.selectable_value(&mut d.criticality, c, c.label());
-                }
-            })
-            .response
+            egui::ComboBox::from_id_salt(("criticality", d.id))
+                .selected_text(d.criticality.label())
+                .show_ui(ui, |ui| {
+                    for c in Criticality::ALL {
+                        ui.selectable_value(&mut d.criticality, c, c.label());
+                    }
+                })
+                .response
             .on_hover_text("Critical down: red. Important down or critical degraded: yellow. Optional: at most yellow.");
             ui.end_row();
             ui.label(RichText::new("Behind").color(theme::MUTED));
             let name = |id: Id| profile.device(id).map(|x| x.name.clone());
             egui::ComboBox::from_id_salt(("behind", d.id))
                 .selected_text(d.behind.and_then(name).unwrap_or_else(|| "Nothing".into()))
-                .width(240.0)
+                .truncate()
+                .width(room.min(200.0))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut d.behind, None, "Nothing");
                     for s in switches(profile).filter(|s| s.id != d.id) {
@@ -575,18 +663,37 @@ fn device_form(ui: &mut egui::Ui, d: &mut Device, profile: &Profile, nics: &[Nic
                 .on_hover_text("The switch or access point it is connected to. When that is down, Pulse raises one alarm there instead of one per device.");
             ui.end_row();
             ui.label(RichText::new("Checked").color(theme::MUTED));
-            ui.checkbox(&mut d.enabled, "Enabled");
+            look::tick(ui, &mut d.enabled, "Enabled");
             ui.end_row();
             ui.label(RichText::new("Debounce").color(theme::MUTED));
-            ui.horizontal(|ui| {
-                ui.label("red after");
-                ui.add(egui::DragValue::new(&mut d.hysteresis.fail_after).range(1..=20));
-                ui.label("failures, green after");
-                ui.add(egui::DragValue::new(&mut d.hysteresis.ok_after).range(1..=20));
+            ui.vertical(|ui| {
+                let red = |ui: &mut egui::Ui, d: &mut Device| {
+                    ui.label("red after");
+                    ui.add(egui::DragValue::new(&mut d.hysteresis.fail_after).range(1..=20));
+                };
+                let green = |ui: &mut egui::Ui, d: &mut Device| {
+                    ui.add(egui::DragValue::new(&mut d.hysteresis.ok_after).range(1..=20));
+                };
+                if room > 290.0 {
+                    ui.horizontal(|ui| {
+                        red(ui, d);
+                        ui.label("failures, green after");
+                        green(ui, d);
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        red(ui, d);
+                        ui.label("failures");
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("green after");
+                        green(ui, d);
+                    });
+                }
             });
             ui.end_row();
             ui.label(RichText::new("Notes").color(theme::MUTED));
-            ui.add(egui::TextEdit::multiline(&mut d.notes).desired_rows(2).desired_width(240.0));
+            ui.add(egui::TextEdit::multiline(&mut d.notes).desired_rows(2).desired_width(220.0));
             ui.end_row();
         });
 }
@@ -609,7 +716,8 @@ fn interface_choice(
     };
     egui::ComboBox::from_id_salt(salt)
         .selected_text(shown)
-        .width(240.0)
+        .truncate()
+        .width(ui.available_width().min(200.0))
         .show_ui(ui, |ui| {
             ui.selectable_value(value, String::new(), none);
             for n in nics.iter().filter(|n| n.up) {
@@ -664,13 +772,17 @@ fn check_hint(k: &CheckKind) -> &'static str {
 /// One check's settings; true if it should be removed.
 fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
     let mut remove = false;
-    egui::Frame::new()
-        .fill(theme::CARD)
-        .stroke(egui::Stroke::new(1.0, theme::LINE))
-        .corner_radius(crate::ui_kit::r::M)
+    ui_kit::card()
+        .corner_radius(rad::M)
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let small = ui.available_width() < 340.0;
+            let ticks = |ui: &mut egui::Ui, c: &mut Check| {
+                look::tick(ui, &mut c.enabled, "on");
+                look::tick(ui, &mut c.critical, "critical")
+                    .on_hover_text("Down here means the device is down (otherwise only degraded while other checks pass)");
+            };
             ui.horizontal(|ui| {
                 ui.label(RichText::new(c.kind.kind_label()).strong())
                     .on_hover_text(check_hint(&c.kind));
@@ -689,18 +801,24 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     }
                     _ => {}
                 }
-                ui.checkbox(&mut c.enabled, "on");
-                ui.checkbox(&mut c.critical, "critical")
-                    .on_hover_text("Down here means the device is down (otherwise only degraded while other checks pass)");
+                if !small {
+                    ticks(ui, c);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Remove").clicked() {
+                    if ui
+                        .add(icon_only(Icon::Trash, "Remove this check").quiet().small())
+                        .clicked()
+                    {
                         remove = true;
                     }
                 });
             });
+            if small {
+                ui.horizontal(|ui| ticks(ui, c));
+            }
             match &mut c.kind {
                 CheckKind::ArtNetUniverse { universe, min_fps } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("universe").color(theme::MUTED));
                         ui.add(egui::DragValue::new(universe).range(0..=32767));
                         ui.label(RichText::new(pulse_core::artnet::universe_label(*universe)).small().color(theme::MUTED));
@@ -709,7 +827,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::Mdns { service, instance } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("service").color(theme::MUTED));
                         ui.add(egui::TextEdit::singleline(service).desired_width(150.0).font(egui::TextStyle::Monospace));
                         ui.label(RichText::new("name").color(theme::MUTED));
@@ -717,19 +835,19 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::Ndi { source } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("source").color(theme::MUTED));
                         ui.add(egui::TextEdit::singleline(source).hint_text("any at this address, or MACHINE (Name)").desired_width(260.0));
                     });
                 }
                 CheckKind::Interface { name } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("interface").color(theme::MUTED));
                         interface_choice(ui, ("check_iface", c.id), name, nics, "The device's interface");
                     });
                 }
                 CheckKind::SacnUniverse { universe, min_fps } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("universe").color(theme::MUTED));
                         ui.add(egui::DragValue::new(universe).range(1..=pulse_core::sacn::MAX_UNIVERSE));
                         ui.label(RichText::new("at least").color(theme::MUTED));
@@ -737,7 +855,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::Snmp { community, if_index, .. } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("community").color(theme::MUTED));
                         ui.add(egui::TextEdit::singleline(community).desired_width(110.0).font(egui::TextStyle::Monospace));
                         ui.label(RichText::new("port").color(theme::MUTED));
@@ -749,13 +867,13 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::SwitchPorts { community, gigabit, max_load, .. } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("community").color(theme::MUTED));
                         ui.add(egui::TextEdit::singleline(community).desired_width(110.0).font(egui::TextStyle::Monospace));
                         ui.label(RichText::new("yellow over").color(theme::MUTED));
                         ui.add(egui::DragValue::new(max_load).range(1.0..=100.0).speed(0.5).suffix(" % load"));
                     });
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         let l = ui.label(RichText::new("must have 1 Gbit/s").color(theme::MUTED));
                         ui.add(egui::TextEdit::singleline(gigabit).hint_text("ports, e.g. 1-8, 24").desired_width(160.0))
                             .labelled_by(l.id)
@@ -763,7 +881,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::Agent { processes, min_free_gb, .. } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         ui.label(RichText::new("programs").color(theme::MUTED));
                         let mut text = processes.join(",");
                         if ui
@@ -781,7 +899,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::ShowMaster { main, port } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         let l = ui.label(RichText::new("backup of").color(theme::MUTED));
                         ui.add(
                             egui::TextEdit::singleline(main)
@@ -799,19 +917,19 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                     });
                 }
                 CheckKind::PjLink { password, must_be_on, .. } => {
-                    ui.horizontal(|ui| {
+                    look::flow(ui, |ui| {
                         let l = ui.label(RichText::new("password").color(theme::MUTED));
                         ui.add(egui::TextEdit::singleline(password).password(true).hint_text("empty: none").desired_width(140.0))
                             .labelled_by(l.id)
                             .on_hover_text("The projector's PJLink password. It is saved in the profile as plain text.");
-                        ui.checkbox(must_be_on, "must be on")
+                        look::tick(ui, must_be_on, "must be on")
                             .on_hover_text("Standby is a failure. Off: it just says \"in standby\"");
                     });
                 }
                 CheckKind::Timecode { source, rate, must_run } => timecode_form(ui, c.id, source, rate, must_run),
                 _ => {}
             }
-            ui.horizontal(|ui| {
+            look::flow(ui, |ui| {
                 ui.label(RichText::new("every").color(theme::MUTED));
                 let mut i = c.interval();
                 if ui
@@ -830,7 +948,7 @@ fn check_form(ui: &mut egui::Ui, c: &mut Check, nics: &[Nic]) -> bool {
                 }
             });
             if matches!(c.kind, CheckKind::Ping | CheckKind::Tcp { .. }) {
-            ui.horizontal(|ui| {
+            look::flow(ui, |ui| {
                 ui.label(RichText::new("yellow over").color(theme::MUTED));
                 ui.add(egui::DragValue::new(&mut c.thresholds.latency_ms).range(0.1..=5000.0).speed(0.5).suffix(" ms"))
                     .on_hover_text("Latency");
@@ -854,10 +972,10 @@ fn timecode_form(
     must_run: &mut bool,
 ) {
     let muted = |t: &str| RichText::new(t).color(theme::MUTED);
-    ui.horizontal_wrapped(|ui| {
+    look::flow(ui, |ui| {
         let mtc = matches!(source, Source::Mtc { .. });
         if ui
-            .selectable_label(mtc, "MTC")
+            .add(button(Icon::Music, "MTC").selected(mtc).small())
             .on_hover_text("MIDI timecode from the RTP-MIDI session at the device's address (Show Master: Setup > MIDI)")
             .clicked()
             && !mtc
@@ -865,7 +983,7 @@ fn timecode_form(
             *source = Source::Mtc { port: None };
         }
         if ui
-            .selectable_label(!mtc, "LTC")
+            .add(button(Icon::Sound, "LTC").selected(!mtc).small())
             .on_hover_text("On an audio input of this computer")
             .clicked()
             && mtc
@@ -879,7 +997,10 @@ fn timecode_form(
             Source::Mtc { port } => {
                 ui.label(muted("RTP-MIDI port"));
                 let mut p = port.unwrap_or(pulse_core::timecode::RTP_PORT);
-                if ui.add(egui::DragValue::new(&mut p).range(1..=65534)).changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut p).range(1..=65534))
+                    .changed()
+                {
                     *port = (p != pulse_core::timecode::RTP_PORT).then_some(p);
                 }
             }
@@ -899,13 +1020,16 @@ fn timecode_form(
                     });
                 ui.label(muted("channel"));
                 let mut ch = *channel + 1;
-                if ui.add(egui::DragValue::new(&mut ch).range(1..=256)).changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut ch).range(1..=256))
+                    .changed()
+                {
                     *channel = ch.max(1) - 1;
                 }
             }
         }
     });
-    ui.horizontal_wrapped(|ui| {
+    look::flow(ui, |ui| {
         ui.label(muted("frame rate"));
         egui::ComboBox::from_id_salt(("tc_rate", id))
             .selected_text(rate.map(|r| r.label()).unwrap_or("any"))
@@ -916,7 +1040,7 @@ fn timecode_form(
                     ui.selectable_value(rate, Some(r), r.label());
                 }
             });
-        ui.checkbox(must_run, "must run").on_hover_text(
+        look::tick(ui, must_run, "must run").on_hover_text(
             "Stopped timecode is a failure. Off: it may stop, between songs for example",
         );
     });

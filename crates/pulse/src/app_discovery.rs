@@ -3,8 +3,11 @@
 //! the inventory. New ones are added with one click, with the preset that
 //! suits them; devices the inventory expects but nobody saw are listed too.
 
-use crate::app::{ago, now_ms, App};
+use crate::app::{ago, now_ms, App, Page};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, Icon};
+use crate::ui_kit::{self, c, r};
 use egui::RichText;
 use pulse_core::discovery::{Candidate, Report};
 use pulse_core::Preset;
@@ -95,17 +98,13 @@ impl App {
         });
         let now = now_ms();
 
-        ui.horizontal(|ui| {
-            ui.heading("Discovery");
-            ui.label(
-                RichText::new(
-                    "Devices that announce themselves or answer. Add them with one click.",
-                )
-                .color(theme::MUTED),
-            );
-        });
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
+        look::page(
+            ui,
+            Page::Discovery.icon(),
+            "Discovery",
+            "Devices that announce themselves or answer. Add them with one click.",
+        );
+        look::flow(ui, |ui| {
             let (t, c) = listener_text(&v.mdns, "listening");
             ui.label(RichText::new("mDNS / NDI / Dante:").color(theme::MUTED));
             ui.label(RichText::new(t).color(c));
@@ -121,7 +120,7 @@ impl App {
             });
             ui.add_space(12.0);
             if ui
-                .button("Search again")
+                .add(button(Icon::Refresh, "Search again").small())
                 .on_hover_text("Asks consoles and Art-Net nodes again (one broadcast each)")
                 .clicked()
             {
@@ -159,20 +158,16 @@ impl App {
             .iter()
             .find(|n| n.name == self.discovery.sweep_nic)
             .copied();
-        egui::Frame::new()
-            .fill(theme::CARD)
-            .stroke(egui::Stroke::new(1.0, theme::LINE))
-            .corner_radius(crate::ui_kit::r::M)
+        ui_kit::card()
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let running = v.sweep.as_ref().is_some_and(|s| s.finished.is_none());
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Ping sweep").strong());
-                    ui.label(
-                        RichText::new("Finds devices that announce nothing: pings every address of one subnet once, 20 per second.")
-                            .small()
-                            .color(theme::MUTED),
+                    look::group(ui, "Ping sweep");
+                    ui_kit::line(
+                        ui,
+                        ui_kit::meta("Finds devices that announce nothing: pings every address of one subnet once, 20 per second."),
                     );
                 });
                 ui.horizontal(|ui| {
@@ -184,25 +179,24 @@ impl App {
                             }
                         });
                     if running {
-                        if ui.button("Stop sweep").clicked() {
+                        if ui
+                            .add(button(Icon::Stop, "Stop sweep").danger().small())
+                            .clicked()
+                        {
                             if let Some(m) = &self.monitor {
                                 m.cancel_sweep();
                             }
                         }
                     } else if ui
-                        .add_enabled(nic.is_some(), egui::Button::new("Scan subnet…"))
+                        .add_enabled(nic.is_some(), button(Icon::Network, "Scan subnet…").small())
                         .clicked()
                     {
                         self.discovery.confirm_sweep = true;
                     }
                     if let Some(s) = &v.sweep {
-                        let frac = if s.total == 0 { 1.0 } else { s.done as f32 / s.total as f32 };
-                        ui.add(
-                            egui::ProgressBar::new(frac)
-                                .desired_width(160.0)
-                                .text(format!("{} of {}", s.done, s.total)),
-                        );
-                        ui.label(
+                        look::progress(ui, s.done, s.total, 90.0, &format!("{} of {}", s.done, s.total));
+                        ui_kit::line(
+                            ui,
                             RichText::new(format!(
                                 "{}: {} answered{}",
                                 s.net.label(),
@@ -218,9 +212,9 @@ impl App {
                     let hosts = net.hosts().len();
                     ui.add_space(4.0);
                     egui::Frame::new()
-                        .fill(theme::WARN.gamma_multiply(0.10))
-                        .stroke(egui::Stroke::new(1.0, theme::WARN.gamma_multiply(0.7)))
-                        .corner_radius(crate::ui_kit::r::M)
+                        .fill(c::dim(theme::WARN))
+                        .stroke(egui::Stroke::new(1.0, ui_kit::mix(c::BG1, theme::WARN, 0.6)))
+                        .corner_radius(r::M)
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.label(format!(
@@ -230,13 +224,16 @@ impl App {
                                 hosts as f64 / pulse_net::discovery::SWEEP_RATE
                             ));
                             ui.horizontal(|ui| {
-                                if ui.button("Start sweep").clicked() {
+                                if ui
+                                    .add(button(Icon::Play, "Start sweep").primary().small())
+                                    .clicked()
+                                {
                                     if let Some(m) = &self.monitor {
                                         m.sweep(net, Some(n.ip));
                                     }
                                     self.discovery.confirm_sweep = false;
                                 }
-                                if ui.button("Cancel").clicked() {
+                                if ui.add(button(Icon::Close, "Cancel").small()).clicked() {
                                     self.discovery.confirm_sweep = false;
                                 }
                             });
@@ -247,12 +244,12 @@ impl App {
 
     fn new_list(&mut self, ui: &mut egui::Ui, new: &[Candidate], now: u64) {
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!("NEW ({})", new.len()))
-                    .small()
-                    .color(theme::MUTED),
-            );
-            if new.len() > 1 && ui.button(format!("Add all {} new", new.len())).clicked() {
+            look::group(ui, &format!("New ({})", new.len()));
+            if new.len() > 1
+                && ui
+                    .add(button(Icon::Plus, format!("Add all {} new", new.len())).small())
+                    .clicked()
+            {
                 self.add_found(new);
             }
         });
@@ -264,6 +261,8 @@ impl App {
             return;
         }
         let mut add = None;
+        // The details take what the other columns leave.
+        let detail_w = (ui.available_width() - 700.0).max(120.0);
         egui::Grid::new("discovery_new")
             .striped(true)
             .num_columns(6)
@@ -274,17 +273,17 @@ impl App {
                 }
                 ui.end_row();
                 for c in new {
-                    ui.label(RichText::new(&c.name).strong());
+                    cell(ui, 150.0, ui_kit::strong(&c.name));
                     ui.label(RichText::new(c.address.to_string()).monospace());
-                    ui.label(c.via_label());
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · seen {}",
-                            c.details.join("; "),
-                            ago(now, c.last)
-                        ))
-                        .small()
-                        .color(theme::MUTED),
+                    cell(ui, 90.0, RichText::new(c.via_label()));
+                    let mut details = c.details.join("; ");
+                    if !details.is_empty() {
+                        details.push_str(" · ");
+                    }
+                    cell(
+                        ui,
+                        detail_w,
+                        ui_kit::meta(format!("{details}seen {}", ago(now, c.last))),
                     );
                     let chosen = self
                         .discovery
@@ -295,7 +294,7 @@ impl App {
                     let mut pick = chosen;
                     egui::ComboBox::from_id_salt(("preset", u32::from(c.address)))
                         .selected_text(pick.label())
-                        .width(210.0)
+                        .width(160.0)
                         .show_ui(ui, |ui| {
                             for pr in Preset::ALL {
                                 ui.selectable_value(&mut pick, pr, pr.label())
@@ -306,7 +305,7 @@ impl App {
                         self.discovery.presets.insert(c.address, pick);
                     }
                     if ui
-                        .button("Add")
+                        .add(button(Icon::Plus, "Add").small())
                         .on_hover_text(format!("Add {} to the inventory", c.name))
                         .clicked()
                     {
@@ -322,11 +321,7 @@ impl App {
 }
 
 fn known_list(ui: &mut egui::Ui, r: &Report, p: &pulse_core::Profile) {
-    ui.label(
-        RichText::new(format!("IN THE INVENTORY ({})", r.known.len()))
-            .small()
-            .color(theme::MUTED),
-    );
+    look::group(ui, &format!("In the inventory ({})", r.known.len()));
     if r.known.is_empty() {
         ui.label(
             RichText::new("None of the inventory's devices was found yet.").color(theme::MUTED),
@@ -353,11 +348,7 @@ fn known_list(ui: &mut egui::Ui, r: &Report, p: &pulse_core::Profile) {
 }
 
 fn missing_list(ui: &mut egui::Ui, r: &Report) {
-    ui.label(
-        RichText::new(format!("EXPECTED, NOT SEEN ({})", r.missing.len()))
-            .small()
-            .color(theme::MUTED),
-    );
+    look::group(ui, &format!("Expected, not seen ({})", r.missing.len()));
     if r.missing.is_empty() {
         ui.label(
             RichText::new("Every device that should announce itself or answer was seen.")
@@ -377,4 +368,12 @@ fn missing_list(ui: &mut egui::Ui, r: &Report) {
                 ui.end_row();
             }
         });
+}
+
+/// A cell of a list, cut with "…" at `w`.
+fn cell(ui: &mut egui::Ui, w: f32, text: RichText) {
+    ui.scope(|ui| {
+        ui.set_max_width(w);
+        ui_kit::line(ui, text);
+    });
 }

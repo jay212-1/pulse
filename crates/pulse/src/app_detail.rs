@@ -2,8 +2,11 @@
 //! "check now", every check with its depth, message and measurements, the
 //! raw data of the last run and the device's latest events.
 
-use crate::app::{ago, clock, now_ms, App, Page};
+use crate::app::{ago, now_ms, when, App, Page};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, icon_only, Icon};
+use crate::ui_kit::{self, c, r, ts};
 use egui::{vec2, RichText, Sense};
 use pulse_core::events::EventKind;
 use pulse_core::model::{Check, Device};
@@ -30,74 +33,90 @@ impl App {
         let Some((d, st, events)) = data else { return };
         let now = now_ms();
 
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-            theme::status_symbol(ui.painter(), r, st.status);
-            ui.label(
-                RichText::new(&d.name)
-                    .size(crate::ui_kit::ts::HEADING)
-                    .color(crate::ui_kit::c::TEXT_STRONG),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Close").clicked() {
-                    self.selected = None;
-                }
+        let line = vec2(ui.available_width(), 30.0);
+        let row = egui::Layout::right_to_left(egui::Align::Center);
+        ui.allocate_ui_with_layout(line, row, |ui| {
+            if ui
+                .add(icon_only(Icon::Close, "Close").quiet().small())
+                .clicked()
+            {
+                self.selected = None;
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui_kit::line(
+                    ui,
+                    RichText::new(&d.name)
+                        .size(ts::HEADING)
+                        .color(c::TEXT_STRONG),
+                );
             });
         });
-        ui.label(
-            RichText::new(format!(
-                "{} · {} · {} · {}",
-                d.kind.label(),
-                d.area,
-                d.criticality.label(),
-                if d.address.is_empty() {
-                    "no address"
-                } else {
-                    &d.address
-                }
-            ))
-            .color(theme::MUTED),
-        );
+        let mut about = vec![d.kind.label().to_string()];
+        if !d.area.trim().is_empty() {
+            about.push(d.area.clone());
+        }
+        about.push(d.criticality.label().to_string());
+        about.push(if d.address.is_empty() {
+            "no address".into()
+        } else {
+            d.address.clone()
+        });
+        ui.label(RichText::new(about.join(" · ")).color(theme::MUTED));
         ui.add_space(8.0);
 
-        // Status, why and since when.
+        // Status, why and since when: the tile's block, larger.
         let color = theme::status_color(st.status);
-        egui::Frame::new()
-            .fill(color.gamma_multiply(0.10))
-            .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.7)))
-            .corner_radius(crate::ui_kit::r::M)
-            .inner_margin(egui::Margin::symmetric(12, 8))
+        let loud = st.ack.is_none();
+        let frame = egui::Frame::new()
+            .fill(c::dim(color))
+            .stroke(egui::Stroke::new(1.0, ui_kit::mix(c::BG1, color, 0.6)))
+            .corner_radius(r::M)
+            .inner_margin(egui::Margin {
+                left: 64,
+                right: 12,
+                top: 8,
+                bottom: 8,
+            })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(st.status.label()).strong().color(color));
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(
+                    RichText::new(st.status.label())
+                        .size(ts::TITLE)
+                        .color(color),
+                );
                 if !st.cause.is_empty() {
                     ui.label(&st.cause);
                 }
-                ui.label(
-                    RichText::new(format!(
-                        "since {} ({})",
-                        clock(st.since),
-                        ago(now, st.since)
-                    ))
-                    .small()
-                    .color(theme::MUTED),
-                );
-                match st.last_seen {
-                    Some(t) => ui.label(
-                        RichText::new(format!("Last answer {}", ago(now, t)))
-                            .small()
-                            .color(theme::MUTED),
-                    ),
-                    None => ui.label(RichText::new("No answer yet").small().color(theme::MUTED)),
-                };
+                ui.label(ui_kit::meta(format!(
+                    "since {} ({})",
+                    when(now, st.since),
+                    ago(now, st.since)
+                )));
+                ui.label(ui_kit::meta(match st.last_seen {
+                    Some(t) => format!("Last answer {}", ago(now, t)),
+                    None => "No answer yet".into(),
+                }));
                 if st.flapping {
                     ui.label(
-                        RichText::new("Flapping: changes often between good and bad.")
-                            .small()
+                        ui_kit::meta("Flapping: changes often between good and bad.")
                             .color(theme::WARN),
                     );
                 }
             });
+        let rect = frame.response.rect;
+        theme::status_block(
+            ui.painter(),
+            egui::Rect::from_min_size(rect.min, vec2(52.0, rect.height())),
+            egui::CornerRadius {
+                ne: 0,
+                se: 0,
+                ..egui::CornerRadius::same(r::M)
+            },
+            st.status,
+            loud,
+            28.0,
+        );
         ui.add_space(8.0);
 
         // Acknowledge.
@@ -106,7 +125,7 @@ impl App {
                 ui.label(
                     RichText::new(format!(
                         "Acknowledged at {}{}",
-                        clock(a.at),
+                        when(now, a.at),
                         if a.note.is_empty() {
                             String::new()
                         } else {
@@ -120,7 +139,10 @@ impl App {
                         .small()
                         .color(theme::MUTED),
                 );
-                if ui.button("Remove acknowledgement").clicked() {
+                if ui
+                    .add(button(Icon::Close, "Remove acknowledgement").small())
+                    .clicked()
+                {
                     if let Some(m) = &self.monitor {
                         m.unack(id);
                     }
@@ -131,10 +153,10 @@ impl App {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.ack_note)
                             .hint_text("Why, e.g. off on purpose")
-                            .desired_width(200.0),
+                            .desired_width((ui.available_width() - 136.0).min(190.0)),
                     );
                     if ui
-                        .button("Acknowledge")
+                        .add(button(Icon::Flag, "Acknowledge").small())
                         .on_hover_text(
                             "A known problem: it stays visible but no longer colours the light",
                         )
@@ -149,13 +171,15 @@ impl App {
             }
             None => {}
         }
+        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.button("Check now").clicked() {
+            if ui.add(button(Icon::Refresh, "Check now")).clicked() {
                 if let Some(m) = &self.monitor {
                     m.check_now(Some(id));
                 }
             }
-            if ui.button("Edit device").clicked() {
+            if ui.add(button(Icon::Edit, "Edit device")).clicked() {
+                self.mode = crate::app::Mode::Check;
                 self.page = Page::Inventory;
                 self.inventory.select_only(id);
             }
@@ -163,7 +187,7 @@ impl App {
         self.player_panel(ui, &d, &st);
         ui.add_space(10.0);
 
-        ui.label(RichText::new("Checks").small().color(theme::MUTED));
+        look::group(ui, "Checks");
         for c in d.checks.iter() {
             check_card(ui, c, st.checks.get(&c.id), now);
         }
@@ -173,11 +197,11 @@ impl App {
 
         if !events.is_empty() {
             ui.add_space(10.0);
-            ui.label(RichText::new("Latest events").small().color(theme::MUTED));
+            look::group(ui, "Latest events");
             for e in &events {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(clock(e.at))
+                        RichText::new(when(now, e.at))
                             .monospace()
                             .small()
                             .color(theme::MUTED),
@@ -195,40 +219,37 @@ impl App {
         }
         if !d.notes.is_empty() {
             ui.add_space(10.0);
-            ui.label(RichText::new("Notes").small().color(theme::MUTED));
+            look::group(ui, "Notes");
             ui.label(&d.notes);
         }
     }
 }
 
 /// One check: status, depth (what a pass proves), message, values, raw data.
-fn check_card(ui: &mut egui::Ui, c: &Check, st: Option<&CheckState>, now: u64) {
-    let status = if c.enabled {
+fn check_card(ui: &mut egui::Ui, k: &Check, st: Option<&CheckState>, now: u64) {
+    let status = if k.enabled {
         st.map(|s| s.status).unwrap_or_default()
     } else {
         Status::Unknown
     };
-    egui::Frame::new()
-        .fill(theme::CARD)
-        .stroke(egui::Stroke::new(1.0, theme::LINE))
-        .corner_radius(crate::ui_kit::r::M)
+    ui_kit::card()
         .inner_margin(egui::Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
                 theme::status_symbol(ui.painter(), r, status);
-                ui.label(RichText::new(c.kind.label()).strong());
-                if c.critical {
+                ui.label(RichText::new(k.kind.label()).strong());
+                if k.critical {
                     ui.label(RichText::new("critical").small().color(theme::MUTED))
                         .on_hover_text("Down here means the device is down");
                 }
-                if !c.enabled {
+                if !k.enabled {
                     ui.label(RichText::new("off").small().color(theme::MUTED));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
-                        RichText::new(format!("every {:.1} s", c.interval()))
+                        RichText::new(format!("every {:.1} s", k.interval()))
                             .small()
                             .color(theme::MUTED),
                     );
@@ -259,9 +280,9 @@ fn check_card(ui: &mut egui::Ui, c: &Check, st: Option<&CheckState>, now: u64) {
             });
             if !r.metrics.is_empty() {
                 ui.horizontal_wrapped(|ui| {
-                    for (k, v) in &r.metrics {
+                    for (m, v) in &r.metrics {
                         ui.label(
-                            RichText::new(format!("{} {}", k.label(), k.format(*v)))
+                            RichText::new(format!("{} {}", m.label(), m.format(*v)))
                                 .monospace()
                                 .small(),
                         );
@@ -270,7 +291,7 @@ fn check_card(ui: &mut egui::Ui, c: &Check, st: Option<&CheckState>, now: u64) {
             }
             if !r.raw.is_empty() {
                 egui::CollapsingHeader::new(RichText::new("Raw data").small().color(theme::MUTED))
-                    .id_salt(("raw", c.id))
+                    .id_salt(("raw", k.id))
                     .show(ui, |ui| {
                         ui.label(RichText::new(&r.raw).monospace().small());
                     });

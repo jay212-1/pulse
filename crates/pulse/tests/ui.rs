@@ -41,6 +41,8 @@ fn harness() -> Harness<'static, App> {
         },
         app,
     );
+    // The app was made for another context: this one gets the real look, too.
+    pulse::theme::apply(&h.ctx);
     settle(&mut h);
     h
 }
@@ -338,8 +340,8 @@ fn discovery_lists_new_known_and_missing_devices_and_adds_with_one_click() {
     settle(&mut h);
     assert_eq!(h.state().page, Page::Discovery);
     h.get_by_label("Monitor X32");
-    h.get_by_label("NEW (1)");
-    h.get_by_label("IN THE INVENTORY (1)");
+    h.get_by_label("New (1)");
+    h.get_by_label("In the inventory (1)");
     h.get_by_label("Scan subnet…");
     shot(&mut h, "discovery");
     h.get_by_label("Add").click();
@@ -349,11 +351,11 @@ fn discovery_lists_new_known_and_missing_devices_and_adds_with_one_click() {
     assert_eq!(d.name, "Monitor X32");
     assert_eq!(d.address, "192.0.2.99");
     assert_eq!(d.checks.len(), 2);
-    h.get_by_label("NEW (0)");
+    h.get_by_label("New (0)");
     h.get_by_role_and_label(egui::accesskit::Role::Tab, "Discovery");
     // The new desk is expected to answer its query: it is listed as not seen
     // once its answer is older than a minute.
-    h.get_by_label_contains("EXPECTED, NOT SEEN");
+    h.get_by_label_contains("Expected, not seen");
 }
 
 #[test]
@@ -471,6 +473,9 @@ fn diagnose_shows_graphs_hints_and_tests_a_port() {
     h.get_by_label_contains("Graph Loss: ");
     assert!(h.query_by_label("Graph Latency: no data").is_none());
     shot(&mut h, "diagnose");
+    h.get_by_label("Test port").scroll_to_me();
+    settle(&mut h);
+    shot(&mut h, "diagnose-port");
     h.get_by_label("Test port").click();
     wait(&mut h, "the port test", 5, |a| {
         a.diagnose
@@ -705,9 +710,9 @@ fn an_ndi_screen_shows_what_it_plays_and_takes_a_new_source() {
             .count(),
         2
     );
-    // The first combo box of the card is the source.
+    // The first combo box of the card (in the panel on the right) is the source.
     h.get_all_by_role(egui::accesskit::Role::ComboBox)
-        .next()
+        .find(|n| n.rect().left() > 1000.0)
         .unwrap()
         .click();
     settle(&mut h);
@@ -726,13 +731,20 @@ fn an_ndi_screen_shows_what_it_plays_and_takes_a_new_source() {
     assert_eq!(got.lock().unwrap()[1], r#"{"test":true}"#);
 }
 
-/// What the screen reader sees: text, its rectangle in points, whether it is a label.
+/// What the screen reader sees: text, its rectangle in points, whether nothing may lie on it.
+/// Lists scrolled on under the status bar are cut there and not drawn: they count no more.
 fn drawn(h: &Harness<'static, App>, scale: f32) -> Vec<(String, egui::Rect, bool)> {
     use egui_kittest::kittest::NodeT;
     let mut out = Vec::new();
     for node in h.root().children_recursive() {
         let n = node.accesskit_node();
         let Some(b) = n.bounding_box() else { continue };
+        // A long text inside a field is cut by the field, which counts itself.
+        if n.parent()
+            .is_some_and(|p| format!("{:?}", p.role()) == "TextInput")
+        {
+            continue;
+        }
         let text = n
             .label()
             .or_else(|| n.value())
@@ -745,7 +757,18 @@ fn drawn(h: &Harness<'static, App>, scale: f32) -> Vec<(String, egui::Rect, bool
             egui::pos2(b.x0 as f32 / scale, b.y0 as f32 / scale),
             egui::pos2(b.x1 as f32 / scale, b.y1 as f32 / scale),
         );
-        out.push((text, rect, format!("{:?}", n.role()) == "Label"));
+        let role = format!("{:?}", n.role());
+        let solid = ["Label", "Button", "ComboBox", "TextInput"].contains(&role.as_str());
+        out.push((text, rect, solid));
+    }
+    let bar = out.iter().find(|(t, ..)| t == "Status page").map(|b| b.1);
+    if let Some(bar) = bar {
+        const BAR: [&str; 5] = [" OK, ", " packets/s", " running", "Demo ", "aved"];
+        for (text, rect, label) in &mut out {
+            if rect.bottom() > bar.top() - 5.0 && !BAR.iter().any(|b| text.contains(b)) {
+                *label = false;
+            }
+        }
     }
     out
 }
@@ -785,6 +808,7 @@ fn every_size_and_scaling_fits() {
                 },
                 app,
             );
+            pulse::theme::apply(&harness.ctx);
             settle(&mut harness);
             let window = harness.ctx.content_rect();
             let name = format!("size-{}x{}@{scale}", size[0] as u32, size[1] as u32);
@@ -1240,4 +1264,122 @@ fn a_new_profile_from_the_menu_has_a_place_to_go() {
     settle(&mut h);
     assert!(h.state().doc.is_none() && h.state().start.form);
     assert!(!h.state().start.location.as_os_str().is_empty());
+}
+
+/// Long names and causes, many devices, the narrowest window, the detail panel open: every page
+/// and mode keeps its texts inside the window and apart.
+#[test]
+fn long_names_fit_the_smallest_window() {
+    let mut h = harness();
+    many_down(&mut h, 12);
+    h.state_mut().edit(|p| {
+        p.name = "The open air theatre at the old harbour, main stage and tent".into();
+        p.devices[1].area = "Backstage corridor behind the orchestra pit".into();
+    });
+    h.set_size(egui::vec2(pulse::MIN_SIZE[0], pulse::MIN_SIZE[1]));
+    settle(&mut h);
+    let window = h.ctx.content_rect();
+    let id = h.state().tiles()[0].id;
+    let mut problems = Vec::new();
+    let mut check = |h: &mut Harness<'static, App>, what: &str| {
+        settle(h);
+        for p in pulse::ui_kit::layout_problems(window, &drawn(h, 1.0)) {
+            problems.push(format!("{what}: {p}"));
+        }
+        shot(h, &format!("long-{what}"));
+    };
+    check(&mut h, "monitor");
+    h.state_mut().selected = Some(id);
+    check(&mut h, "detail");
+    h.state_mut().mode = pulse::Mode::Show;
+    check(&mut h, "show-detail");
+    h.state_mut().selected = None;
+    check(&mut h, "show");
+    h.state_mut().mode = pulse::Mode::Diagnose;
+    check(&mut h, "diagnose");
+    h.state_mut().mode = pulse::Mode::Check;
+    for page in [Page::PreShow, Page::Log, Page::Discovery, Page::Inventory] {
+        h.state_mut().page = page;
+        if page == Page::PreShow {
+            h.state_mut().start_preshow();
+        }
+        check(&mut h, &format!("{page:?}").to_lowercase());
+    }
+    h.state_mut().inventory.selection = [id].into_iter().collect();
+    check(&mut h, "inventory-one");
+    // The whole editor with every kind of check, at the smallest width.
+    h.state_mut().edit(|p| {
+        for k in pulse_core::CheckKind::templates() {
+            p.add_check(id, k);
+        }
+    });
+    h.set_size(egui::vec2(pulse::MIN_SIZE[0], 2600.0));
+    settle(&mut h);
+    let window = h.ctx.content_rect();
+    settle(&mut h);
+    for p in pulse::ui_kit::layout_problems(window, &drawn(&h, 1.0)) {
+        problems.push(format!("editor: {p}"));
+    }
+    shot(&mut h, "long-editor");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn empty_pages_say_what_to_do() {
+    let mut h = harness();
+    h.state_mut()
+        .start_document(pulse_core::Profile::default(), None);
+    settle(&mut h);
+    h.get_by_label("No devices yet");
+    shot(&mut h, "empty-monitor");
+    h.get_by_label("Add devices in the inventory").click();
+    settle(&mut h);
+    assert_eq!(h.state().page, Page::Inventory);
+    shot(&mut h, "empty-inventory");
+    for (page, name) in [
+        (Page::Log, "log"),
+        (Page::History, "history"),
+        (Page::PreShow, "preshow"),
+    ] {
+        h.state_mut().page = page;
+        settle(&mut h);
+        shot(&mut h, &format!("empty-{name}"));
+    }
+}
+
+/// The light window at several sizes: beside or below each other, for each light.
+#[test]
+fn the_light_window_draws_every_light_at_every_size() {
+    use pulse_core::status::Overview;
+    let mut h = harness();
+    many_down(&mut h, 5);
+    let mut o: Overview = h.state().overview().unwrap();
+    for (light, w, hh) in [
+        (Status::Warn, 900.0, 600.0),
+        (Status::Down, 320.0, 220.0),
+        (Status::Ok, 1920.0, 1080.0),
+        (Status::Unknown, 400.0, 700.0),
+    ] {
+        o.light = light;
+        if matches!(light, Status::Ok | Status::Unknown) {
+            o.reasons.clear();
+        }
+        let shown = o.clone();
+        let mut b = Harness::builder().with_size(egui::vec2(w, hh));
+        if std::env::var_os("PULSE_SHOTS").is_some() {
+            b = b.wgpu();
+        }
+        let mut x = b.build_ui(move |ui| {
+            pulse::app_show::big_light(ui, Some(&shown), "Riverside Hall");
+        });
+        pulse::theme::apply(&x.ctx);
+        x.step();
+        x.step();
+        x.get_by_label(&format!("Light window: {}", light.label()));
+        if let Some(dir) = std::env::var_os("PULSE_SHOTS").map(PathBuf::from) {
+            if let Ok(img) = x.render() {
+                let _ = img.save(dir.join(format!("light-{}.png", light.label())));
+            }
+        }
+    }
 }

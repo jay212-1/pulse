@@ -3,8 +3,10 @@
 //! timeline: the light, a row per device, the events, and the measurements
 //! of the device that is selected. Files are read on a thread.
 
-use crate::app::{clock, date_time, App};
+use crate::app::{clock, date_time, App, Page};
+use crate::look;
 use crate::theme;
+use crate::ui_buttons::{button, Icon};
 use crate::ui_kit;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, RichText, Sense, Stroke};
 use pulse_core::events::{Event, EventKind, EventLog};
@@ -130,7 +132,7 @@ impl App {
 
     pub(crate) fn history_page(&mut self, ui: &mut egui::Ui) {
         self.history_files(ui.ctx());
-        ui.heading("Show history");
+        look::page(ui, Page::History.icon(), "Show history", "");
         let state = self
             .monitor
             .as_ref()
@@ -140,13 +142,17 @@ impl App {
             ui.label(RichText::new(e).color(theme::ERROR));
         }
         let Some(dir) = self.recordings_dir() else {
-            ui.label(muted(
-                "Save the profile first (File > Save as): then Pulse records every show next to it."
-                    .into(),
-            ));
+            look::empty(
+                ui,
+                Icon::Save,
+                "Save the profile first",
+                "Pulse records every show next to its profile file.",
+            );
+            if ui.add(button(Icon::Save, "Save as…").primary()).clicked() {
+                self.save_as();
+            }
             return;
         };
-        ui.add_space(6.0);
         let running = state.and_then(|s| s.path);
         self.history_bar(ui, &dir, running.as_deref());
         ui.add_space(8.0);
@@ -179,7 +185,7 @@ impl App {
             }
         };
         let shown = self.history.shown.clone();
-        ui.horizontal_wrapped(|ui| {
+        look::flow(ui, |ui| {
             let current = self
                 .history
                 .file
@@ -187,7 +193,7 @@ impl App {
                 .or_else(|| self.history.files.first().cloned());
             let mut pick = None;
             egui::ComboBox::from_id_salt("recording")
-                .width(300.0)
+                .width(260.0)
                 .selected_text(current.as_deref().map(name).unwrap_or_else(|| "-".into()))
                 .show_ui(ui, |ui| {
                     for f in &self.history.files {
@@ -205,10 +211,23 @@ impl App {
                 self.history.read_at = None;
                 self.history.error = None;
             }
-            ui.checkbox(&mut self.history.problems_only, "Problems only")
-                .on_hover_text("Only devices that were yellow or red in the time shown");
+            let only = self.history.problems_only;
             if ui
-                .add_enabled(self.history.view.is_some(), egui::Button::new("Whole show"))
+                .add(
+                    button(Icon::Warning, "Problems only")
+                        .selected(only)
+                        .small(),
+                )
+                .on_hover_text("Only devices that were yellow or red in the time shown")
+                .clicked()
+            {
+                self.history.problems_only = !only;
+            }
+            if ui
+                .add_enabled(
+                    self.history.view.is_some(),
+                    button(Icon::Clock, "Whole show").small(),
+                )
                 .on_hover_text("Scroll on the timeline to zoom, drag to move")
                 .clicked()
             {
@@ -216,7 +235,7 @@ impl App {
             }
             if let Some((path, rec)) = &shown {
                 if ui
-                    .button("Export CSV…")
+                    .add(button(Icon::Export, "Export CSV…").small())
                     .on_hover_text("The events of this show, as a spreadsheet file")
                     .clicked()
                     && self.dialogs
@@ -235,7 +254,7 @@ impl App {
                 }
             }
             if ui
-                .button("Open folder")
+                .add(button(Icon::Folder, "Open folder").small())
                 .on_hover_text(dir.display().to_string())
                 .clicked()
                 && self.dialogs
@@ -314,18 +333,16 @@ impl App {
                 )
             });
             let p = ui.painter_at(r);
-            if on {
-                p.rect_filled(r, ui_kit::r::M, ui_kit::c::SELECT);
-            }
+            look::row_back(&p, r, on, resp.hovered() && id != OVERALL);
             let font = FontId::proportional(13.0);
             let mut job = egui::text::LayoutJob::single_section(
                 name.to_string(),
                 egui::TextFormat::simple(font.clone(), theme::TEXT),
             );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(NAME_W - 14.0);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(NAME_W - 17.0);
             let g = ui.ctx().fonts_mut(|x| x.layout_job(job));
             p.galley(
-                pos2(r.left() + 6.0, r.center().y - g.size().y / 2.0),
+                pos2(r.left() + 9.0, r.center().y - g.size().y / 2.0),
                 g,
                 theme::TEXT,
             );
@@ -474,11 +491,7 @@ impl App {
             .filter(|e| (f..=t).contains(&e.at))
             .filter(|e| self.history.device.is_none_or(|d| d == e.device))
             .collect();
-        ui.label(
-            RichText::new(format!("Events ({})", events.len()))
-                .small()
-                .color(theme::MUTED),
-        );
+        look::group(ui, &format!("Events ({})", events.len()));
         egui::ScrollArea::vertical()
             .id_salt("history_events")
             .auto_shrink([false, false])

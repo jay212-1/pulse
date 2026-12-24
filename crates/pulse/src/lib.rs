@@ -14,10 +14,12 @@ pub mod app_player;
 pub mod app_preshow;
 pub mod app_show;
 pub mod app_start;
+pub mod look;
 mod open_files;
 mod platform;
 pub mod settings;
 pub mod theme;
+pub mod ui_buttons;
 pub mod ui_kit;
 
 pub use app::{App, Mode, Page, Sort};

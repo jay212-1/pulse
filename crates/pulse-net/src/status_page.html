@@ -4,126 +4,207 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#15181c">
 <title>Pulse</title>
 <style>
   :root {
     --bg: #0f1114; --panel: #15181c; --card: #1c1f25; --line: #2d323a;
-    --text: #eceef1; --muted: #a6acb6;
+    --strong: #eceef1; --text: #d0d3d8; --muted: #a6acb6; --ink: #0c0e10;
+    --brand: #2dd4bf; --on-brand: #031c18;
     --ok: #3fb950; --warn: #e3b341; --down: #f0524f; --unknown: #a6acb6;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 760px; margin: 0 auto; padding: 16px; }
-  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
-    color: var(--muted); font-size: 13px; margin-bottom: 12px; }
-  header b { color: var(--text); font-size: 15px; }
-  .light { display: flex; gap: 18px; align-items: center; padding: 18px 20px; border-radius: 6px;
-    border: 2px solid var(--c); background: color-mix(in srgb, var(--c) 12%, var(--panel)); }
-  .light svg { width: 72px; height: 72px; flex: none; }
-  .word { font-size: 40px; font-weight: 700; color: var(--c); line-height: 1.1; }
-  .why { font-size: 17px; margin-top: 4px; }
-  h2 { font-size: 14px; color: var(--muted); margin: 22px 0 8px; font-weight: 600; }
-  .row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px;
-    background: var(--card); border: 1px solid var(--line); margin-bottom: 6px; }
-  .row svg { width: 20px; height: 20px; flex: none; margin-top: 2px; }
-  .row .n { font-weight: 600; }
-  .row .c { color: var(--muted); font-size: 14px; }
-  .row .s { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
-  .acked { opacity: .6; }
-  .areas { display: flex; flex-wrap: wrap; gap: 8px; }
-  .area { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 4px;
-    background: var(--card); border: 1px solid var(--line); font-size: 14px; }
-  .area svg { width: 14px; height: 14px; }
-  .lost { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 6px;
-    border: 1px solid var(--down); color: var(--down); }
-  .lost.on { display: block; }
-  footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
+  main { max-width: 820px; margin: 0 auto; padding: 14px 16px 32px; }
+  svg { display: block; flex: none; }
+  header { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; min-width: 0; }
+  header svg { width: 24px; height: 24px; }
+  #profile { color: var(--strong); font-size: 17px; font-weight: 600; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #clock { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* Every light, area and device: a block with its symbol, the words beside it. */
+  .light, .row, .area { --c: var(--unknown); display: flex; border-radius: 4px; overflow: hidden;
+    background: var(--card); }
+  .ok { --c: var(--ok) !important; } .warn { --c: var(--warn) !important; }
+  .down { --c: var(--down) !important; }
+  .block { flex: none; display: flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--c) 18%, var(--card)); color: var(--c); --mark: var(--bg); }
+  .loud > .block { background: var(--c); color: var(--ink); --mark: var(--c); }
+
+  .light { background: color-mix(in srgb, var(--c) 16%, var(--panel)); min-height: 132px;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--c) 60%, var(--panel)); }
+  .light .block { width: 132px; }
+  .light .block svg { width: 78px; height: 78px; }
+  .light .t { padding: 14px 18px; align-self: center; min-width: 0; }
+  .word { font-size: 44px; font-weight: 700; color: var(--c); line-height: 1.1; }
+  .why { font-size: 18px; color: var(--strong); margin-top: 4px; overflow-wrap: anywhere; }
+
+  h2 { font-size: 16px; font-weight: 600; color: var(--strong); margin: 26px 0 10px; padding-left: 9px;
+    border-left: 3px solid var(--brand); line-height: 1.15; }
+  .row { margin-bottom: 6px; min-height: 52px; }
+  .row .block { width: 48px; }
+  .row .block svg { width: 24px; height: 24px; }
+  .row .t { padding: 7px 12px; flex: 1; min-width: 0; align-self: center; }
+  .row.loud { background: color-mix(in srgb, var(--c) 16%, var(--panel)); }
+  .n { color: var(--strong); font-weight: 600; overflow-wrap: anywhere; }
+  .c { font-size: 14px; overflow-wrap: anywhere; }
+  .loud .c { color: var(--strong); }
+  .s { color: var(--muted); font-size: 13px; }
+  .areas { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .area { min-height: 40px; color: var(--strong); align-items: stretch; }
+  .area .block { width: 40px; }
+  .area .block svg { width: 20px; height: 20px; }
+  .area .t { padding: 0 10px; align-self: center; min-width: 0; overflow-wrap: anywhere; }
+  .lost { margin-top: 10px; padding: 10px 14px; border-radius: 4px; color: var(--strong);
+    background: color-mix(in srgb, var(--down) 16%, var(--panel)); border-left: 3px solid var(--down); }
+  .old #body { opacity: .6; }
+  [hidden] { display: none !important; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 26px; }
   @media (max-width: 520px) {
-    .row { flex-wrap: wrap; }
-    .row > div { flex: 1; min-width: 0; }
-    .row .s { flex: 0 0 100%; margin-left: 0; padding-left: 30px; white-space: normal; }
-    .light svg { width: 56px; height: 56px; }
-    .word { font-size: 32px; }
+    .light { min-height: 104px; }
+    .light .block { width: 92px; }
+    .light .block svg { width: 56px; height: 56px; }
+    .light .t { padding: 12px 14px; }
+    .word { font-size: 34px; }
+    .why { font-size: 16px; }
   }
 </style>
 </head>
 <body>
-<main>
-  <header><b id="profile">Pulse</b><span id="clock"></span></header>
-  <section class="light" id="light" style="--c: var(--unknown)">
-    <svg viewBox="0 0 24 24" id="sym"></svg>
-    <div><div class="word" id="word">Waiting</div><div class="why" id="why">Waiting for the first results.</div></div>
+<main id="main">
+  <header>
+    <svg viewBox="-1 -1 2 2" aria-hidden="true"><path d="M-.95 .1H-.45L-.2-.75.2.8.45.1H.95" fill="none" stroke="#2dd4bf" stroke-width=".2"/></svg>
+    <span id="profile">Pulse</span><span id="clock"></span>
+  </header>
+  <section class="light" id="light" role="status">
+    <div class="block"><svg viewBox="0 0 24 24" id="sym" aria-hidden="true"></svg></div>
+    <div class="t"><div class="word" id="word">WAITING</div><div class="why" id="why">Waiting for the first results.</div></div>
   </section>
-  <div class="lost" id="lost">No connection to Pulse. The status shown is old.</div>
-  <h2 id="problems-h" hidden>Problems</h2>
-  <div id="problems"></div>
-  <h2>Areas</h2>
-  <div class="areas" id="areas"></div>
-  <h2>All devices</h2>
-  <div id="devices"></div>
-  <footer>Pulse status page · read-only · updates every 2 seconds</footer>
+  <div class="lost" id="lost" hidden></div>
+  <div id="body">
+    <h2 id="problems-h" hidden>Problems</h2>
+    <div id="problems"></div>
+    <h2 id="areas-h" hidden>Areas</h2>
+    <div class="areas" id="areas"></div>
+    <h2 id="devices-h" hidden>All devices</h2>
+    <div id="devices"></div>
+  </div>
+  <footer>Pulse status page, read-only. Updates every 2 seconds.</footer>
 </main>
 <script>
-const WORD = { ok: "ALL OK", warn: "WARNING", down: "PROBLEM", unknown: "UNKNOWN" };
+const WORD = { ok: "ALL OK", warn: "WARNING", down: "DOWN", unknown: "NO DATA" };
 const LABEL = { ok: "OK", warn: "Warning", down: "Down", unknown: "Unknown" };
-// Drawn symbols, as in the app: check in a circle, triangle with !, cross in a square, dash in a ring.
+const EVERY = 2000;
+const TIMEOUT = 5000;
+const $ = id => document.getElementById(id);
+// Drawn symbols, as in the app: tick in a circle, triangle with a bar, cross in a square, dash in
+// a ring. The shape takes the colour of its block's text, the mark inside --mark.
 function sym(s) {
-  const c = `var(--${s})`;
+  const line = `stroke="var(--mark)" stroke-width="2.4" fill="none"`;
   switch (s) {
-    case "ok": return `<circle cx="12" cy="12" r="10" fill="${c}"/><path d="M7 12.5l3.2 3.2L17 9" stroke="#0c0e11" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
-    case "warn": return `<path d="M12 2.5L22.5 21H1.5z" fill="${c}"/><path d="M12 9v5.5" stroke="#0c0e11" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.8" r="1.4" fill="#0c0e11"/>`;
-    case "down": return `<rect x="2" y="2" width="20" height="20" rx="3" fill="${c}"/><path d="M8 8l8 8M16 8l-8 8" stroke="#0c0e11" stroke-width="2.4" stroke-linecap="round"/>`;
-    default: return `<circle cx="12" cy="12" r="9" stroke="${c}" stroke-width="2.4" fill="none"/><path d="M8 12h8" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`;
+    case "ok": return `<circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.4l3.6 3.6L17.2 8.6" ${line}/>`;
+    case "warn": return `<path d="M12 1.5L23 21.5H1z" fill="currentColor"/><path d="M12 8.5v6" ${line}/><circle cx="12" cy="17.8" r="1.5" fill="var(--mark)"/>`;
+    case "down": return `<rect x="2" y="2" width="20" height="20" rx="2" fill="currentColor"/><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" ${line}/>`;
+    default: return `<circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M8 12h8" stroke="currentColor" stroke-width="2.4"/>`;
   }
 }
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const clock = ms => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-function row(d, acked) {
-  const cause = d.cause ? `<div class="c">${esc(d.cause)}</div>` : "";
-  return `<div class="row${acked ? " acked" : ""}"><svg viewBox="0 0 24 24">${sym(d.status)}</svg>`
-    + `<div><div class="n">${esc(d.name)} <span class="c">· ${esc(LABEL[d.status])}${acked ? " · acknowledged" : ""}</span></div>${cause}</div>`
-    + `<div class="s">${esc(d.area)}${d.status !== "ok" && d.since ? " · since " + clock(d.since) : ""}</div></div>`;
+const time = (ms, now) => {
+  const d = new Date(ms), t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return now !== undefined && d.toDateString() !== new Date(now).toDateString()
+    ? `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${t}` : t;
+};
+const known = s => (WORD[s] ? s : "unknown");
+const block = s => `<div class="block"><svg viewBox="0 0 24 24" aria-hidden="true">${sym(s)}</svg></div>`;
+function row(d, acked, now) {
+  const st = known(d.status);
+  const loud = !acked && (st === "down" || st === "warn");
+  const about = [LABEL[st]];
+  if (acked) about.push("acknowledged");
+  if (d.area) about.push(d.area);
+  if (st !== "ok" && d.since) about.push(`since ${time(d.since, now)}`);
+  return `<div class="row ${st}${loud ? " loud" : ""}">${block(st)}<div class="t"><div class="n">${esc(d.name || "(no name)")}</div>`
+    + (d.cause && st !== "ok" ? `<div class="c">${esc(d.cause)}</div>` : "")
+    + `<div class="s">${esc(about.join(" · "))}</div></div></div>`;
 }
 const rank = { down: 3, warn: 2, unknown: 1, ok: 0 };
+function light(s, word, why) {
+  $("light").className = `light loud ${s}`;
+  if (s === "unknown") $("light").className = "light";
+  $("sym").innerHTML = sym(s);
+  $("word").textContent = word;
+  $("why").textContent = why;
+}
+function list(id, html) {
+  $(`${id}-h`).hidden = html.length === 0;
+  $(id).innerHTML = html.join("");
+}
+// What a light without a reason means (the same words as in the app).
+function calm(s) {
+  if (!s.devices.length) return "No devices yet.";
+  if (s.acked.length) return "No problems apart from the acknowledged ones.";
+  if (s.light === "unknown") return "Waiting for the first results.";
+  const n = s.devices.filter(d => known(d.status) === "unknown").length;
+  if (n) return `No problems. ${n} device${n === 1 ? " is" : "s are"} not checked.`;
+  return "Every device answers as expected.";
+}
+let last = null;
 function show(s) {
-  document.getElementById("clock").textContent = clock(s.now);
-  if (!s.profile) {
-    document.getElementById("profile").textContent = "Pulse";
-    document.getElementById("word").textContent = "NO PROFILE";
-    document.getElementById("why").textContent = "No profile is open in Pulse.";
+  $("clock").textContent = time(s.now);
+  if (s.profile === null || s.profile === undefined) {
+    document.title = "Pulse";
+    $("profile").textContent = "Pulse";
+    light("unknown", "NO PROFILE", "No profile is open in Pulse.");
+    for (const id of ["problems", "areas", "devices"]) list(id, []);
     return;
   }
-  document.title = `Pulse · ${s.profile}`;
-  document.getElementById("profile").textContent = s.venue ? `${s.profile} · ${s.venue}` : s.profile;
-  const light = document.getElementById("light");
-  light.style.setProperty("--c", `var(--${s.light})`);
-  document.getElementById("sym").innerHTML = sym(s.light);
-  document.getElementById("word").textContent = WORD[s.light];
+  const name = [s.profile, s.venue].filter(Boolean).join(" · ") || "Untitled";
+  const st = known(s.light);
+  document.title = `${WORD[st]} · ${name}`;
+  $("profile").textContent = name;
   const r = s.reasons[0];
-  document.getElementById("why").textContent = r
-    ? `${r.name}: ${r.cause || LABEL[r.status]} (since ${clock(r.since)})`
-    : (s.light === "ok" ? "Every device answers as expected." : "Waiting for the first results.");
-  const probs = s.reasons.map(d => row(d, false)).concat(s.acked.map(d => row(d, true)));
-  document.getElementById("problems-h").hidden = probs.length === 0;
-  document.getElementById("problems").innerHTML = probs.join("");
-  document.getElementById("areas").innerHTML = s.areas.map(a =>
-    `<span class="area"><svg viewBox="0 0 24 24">${sym(a.light)}</svg>${esc(a.area)}</span>`).join("");
-  const devs = [...s.devices].sort((a, b) => rank[b.status] - rank[a.status] || a.area.localeCompare(b.area));
-  document.getElementById("devices").innerHTML = devs.map(d => row(d, d.acked)).join("");
+  light(st, WORD[st], r
+    ? `${r.name}: ${r.cause || LABEL[known(r.status)]} (since ${time(r.since, s.now)})` : calm(s));
+  list("problems", s.reasons.map(d => row(d, false, s.now)).concat(s.acked.map(d => row(d, true, s.now))));
+  list("areas", s.areas.map(a =>
+    `<div class="area ${known(a.light)}">${block(known(a.light))}<div class="t">${esc(a.area || "(no area)")}</div></div>`));
+  const devs = [...s.devices].sort((a, b) =>
+    rank[known(b.status)] - rank[known(a.status)] || a.area.localeCompare(b.area) || a.name.localeCompare(b.name));
+  list("devices", devs.map(d => row(d, d.acked, s.now)));
+}
+// Without an answer nothing on the page counts any more: the light goes grey.
+function lost() {
+  $("main").classList.add("old");
+  document.title = "OLD · Pulse";
+  light("unknown", "NO CONNECTION", "Pulse does not answer. Is it running, and is this device in its network?");
+  $("lost").hidden = last === null;
+  if (last !== null) $("lost").textContent = `Everything below is old: the last answer came at ${time(last)}.`;
 }
 async function tick() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), TIMEOUT);
   try {
-    const r = await fetch("/api/status", { cache: "no-store" });
+    const r = await fetch("/api/status", { cache: "no-store", signal: stop.signal });
     if (!r.ok) throw new Error(r.status);
     show(await r.json());
-    document.getElementById("lost").classList.remove("on");
+    last = Date.now();
+    $("main").classList.remove("old");
+    $("lost").hidden = true;
   } catch (e) {
-    document.getElementById("lost").classList.add("on");
+    lost();
+  } finally {
+    clearTimeout(timer);
+    setTimeout(tick, EVERY);
   }
 }
+// A phone that was asleep asks at once and does not show the old light as if it were new.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && last !== null && Date.now() - last > 3 * TIMEOUT) lost();
+});
+$("sym").innerHTML = sym("unknown");
 tick();
-setInterval(tick, 2000);
 </script>
 </body>
 </html>
