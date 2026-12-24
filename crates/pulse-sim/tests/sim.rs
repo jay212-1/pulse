@@ -517,8 +517,10 @@ fn sacn_snmp_and_the_agent_report_problems_and_recover() {
                 std::thread::sleep(Duration::from_millis(150));
             }
         });
+        // "Switch ports" sees them as well and may be first; this is about the SNMP check.
         wait(&m, "port errors show", 15, |s| {
             status(s, "Core switch") == Status::Warn
+                && cause(s, "Core switch").contains("new errors since the last check")
         });
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
     });

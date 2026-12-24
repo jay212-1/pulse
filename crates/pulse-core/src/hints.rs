@@ -36,7 +36,13 @@ pub fn hints(d: &Device, last: &[Option<&ProbeResult>], nets: &[Net]) -> Vec<Str
     // The address is outside every network of this computer.
     if let Ok(ip) = d.address.trim().parse::<Ipv4Addr>() {
         if !ip.is_loopback() && !nets.is_empty() && !nets.iter().any(|n| n.contains(ip)) {
-            let list: Vec<String> = nets.iter().map(|n| n.label()).collect();
+            // Cable and Wi-Fi are often in the same network.
+            let mut list: Vec<String> = Vec::new();
+            for n in nets.iter().map(|n| n.label()) {
+                if !list.contains(&n) {
+                    list.push(n);
+                }
+            }
             say(format!(
                 "{ip} is not in a network of this computer ({}). Without a router it cannot be reached: check the address, or this computer's network settings.",
                 list.join(", ")
@@ -199,6 +205,9 @@ mod tests {
             "{h:?}"
         );
         assert!(h[1].contains("firewall"), "{h:?}");
+        // Cable and Wi-Fi in the same network: named once.
+        let h = hints(&d, &[Some(&ping), Some(&tcp)], &[net, net]);
+        assert!(h[0].contains("computer (192.168.1.0/24)"), "{h:?}");
 
         let refused = res(
             Outcome::Fail,
