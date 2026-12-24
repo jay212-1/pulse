@@ -56,3 +56,4 @@
 - 1.5.0 Zustand von Show Master, Lantern, Maestro und Beamweave; Haupt- und Backup-Vergleich. Offen: mit zwei echten Rechnern prüfen.
 - 1.6.0 Switches: Abhängigkeiten, alle Ports, PoE. Offen: an einem echten Switch prüfen (nur gegen den Simulator getestet).
 - 1.7.0 Beamer über PJLink. Offen: an einem echten Epson-Beamer prüfen.
+- 1.8.0 Alle Funktionen geprüft und Fehler behoben (Liste im CHANGELOG), neue Oberfläche mit Symbolblöcken in Türkis, Statusseite im selben Stil. Offen: Light window und Statusseite einmal auf echten Geräten ansehen (getestet sind Bilder aus den UI-Tests und die Seite über Loopback).

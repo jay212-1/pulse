@@ -66,3 +66,9 @@
 - 2026-12-16: Abhängigkeiten ändern nur, was als Grund gemeldet wird, nicht Zustand, Zähler oder Ampelfarbe. Schuld ist der oberste Switch, der ohne funktionierendes Gerät dazwischen ausgefallen ist; ein quittierter verdeckt nichts, Kreise werden ignoriert.
 - 2026-12-16: Alle Ports per GETBULK statt einzeln (48 Ports in rund 14 Paketen alle 10 s). GETBULK ist wie GET nur eine Abfrage, SET gibt es in Pulse weiterhin nicht.
 - 2026-12-16: PJLink statt Epsons eigenem Protokoll (ESC/VP.net): gilt für fast alle Marken. Nur Fragen, kein Einschalten. MD5 für die Anmeldung ist selbst geschrieben (40 Zeilen, mit den RFC-Beispielen getestet), damit keine Abhängigkeit dazukommt.
+- 2026-12-24: Knöpfe der Suite mit Symbolblock links (`ui_buttons.rs`, identische Kopie in jeder App). Pulse überträgt den Block auf Kacheln, Ampel, Navigation und Statusseite: ein gefüllter Block in Statusfarbe ist ein offenes Problem (oder die Ampel selbst), ein blasser heißt in Ordnung, quittiert oder unbekannt.
+- 2026-12-24: Türkis heißt in Pulse nur gewählt, aktiv oder gemessen, nie ein Zustand. Blau hat keine Bedeutung mehr.
+- 2026-12-24: Lässt sich ein Profil beim Schließen nicht speichern, bleibt es offen; erst ein zweites Schließen innerhalb von 20 Sekunden verwirft die Änderungen.
+- 2026-12-24: Wird die Uhr des Rechners zurückgestellt, rückt Pulse seine eigenen Zeitmarken mit (Statusmaschine, Graphen, Frames), statt bis zur alten Uhrzeit stehen zu bleiben.
+- 2026-12-24: Meldet ein Switch einen Neustart, bleibt die Prüfung 60 Sekunden gelb; vorher war der Hinweis nur eine Abfrage lang zu sehen. Der Überlauf der SNMP-Uhr nach 497 Tagen zählt nicht als Neustart.
+- 2026-12-24: Die Statusseite zeigt ohne Verbindung eine graue Ampel statt der letzten Farbe; ein altes Grün darf niemand für den Stand halten.

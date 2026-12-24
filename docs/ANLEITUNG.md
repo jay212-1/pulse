@@ -25,18 +25,20 @@ Ein Profil (`.pulse`-Datei) beschreibt einen Ort oder eine Show: welche Geräte 
 stehen und was geprüft wird.
 
 1. Startseite: `New profile`, Namen und `Venue or show` eintragen, Ort wählen, `Create profile`.
-2. `Inventory`: Geräte hinzufügen. Am schnellsten mit einem Preset, das die passenden Prüfungen
+2. `Inventory`: Geräte hinzufügen (`Add device` oder `Add from preset`). Am schnellsten mit einem Preset, das die passenden Prüfungen
    schon mitbringt. Dann Name, Adresse (IP oder Hostname) und Bereich (`Area`, z. B. FOH, Bühne,
    Licht) eintragen.
 3. Für jedes Gerät die Wichtigkeit wählen:
    - `Critical`: fällt es aus, wird die Ampel rot.
    - `Important`: Ausfall macht die Ampel gelb.
-   - `Optional`: wird angezeigt, ändert die Ampel nicht.
+   - `Optional`: macht die Ampel höchstens gelb.
 4. Speichern mit Cmd+S (Windows/Linux: Strg+S). Änderungen werden außerdem kurz nach der letzten
-   Eingabe automatisch gesichert.
+   Eingabe automatisch gesichert. Geht das nicht (Stick abgezogen, Ordner weg), sagt Pulse das oben
+   im Fenster und lässt das Profil offen: mit `File` › `Save as / export…` woanders sichern. Erst ein
+   zweites Schließen verwirft die Änderungen.
 
-Öffnen: `Open profile`, `RECENT PROFILES`, Doppelklick auf eine `.pulse`-Datei oder die Datei ins
-Fenster ziehen. Zum Ausprobieren gibt es `Try the demo`: eine erfundene Halle mit simulierten Geräten,
+Öffnen: `Open profile`, `Recent profiles`, Doppelklick auf eine `.pulse`-Datei oder die Datei ins
+Fenster ziehen. Lässt sich eine Datei nicht lesen, bleibt das offene Profil offen. Zum Ausprobieren gibt es `Try the demo`: eine erfundene Halle mit simulierten Geräten,
 bei denen ab und zu etwas ausfällt.
 
 ### Geräte aus Blueprint übernehmen
@@ -104,7 +106,7 @@ Quelle mit niedrigerer Priorität gilt als Backup und ist in Ordnung.
 
 Für `Managed switch (SNMP)` im Switch SNMP v2c zum Lesen einschalten, die Community (oft `public`)
 und die Port-Nummer (ifIndex) im Inventar eintragen. Manche Switches antworten nur bestimmten
-Absendern; dann den Absendern; dann den Pulse-Rechner dort erlauben. Pulse liest nur, es setzt nichts.
+Absendern; dann den Pulse-Rechner dort erlauben. Pulse liest nur, es setzt nichts.
 
 Die Prüfung `Switch ports` liest alle 10 Sekunden alle Ports: Last, Tempo, Fehlerzähler und PoE-Leistung.
 
@@ -197,10 +199,10 @@ Bühnenmonitor. Bedient wird es nur aus Pulse.
    Die Firewall muss TCP 7472 erlauben.
 2. In Pulse das Gerät mit dem Preset `NDI Screen (NDI on a display)` und der Adresse des Rechners
    anlegen.
-3. Im Detail-Panel des Geräts, Karte `NDI SCREEN`: unter `Source` die Quelle wählen (die Liste zeigt,
+3. Im Detail-Panel des Geräts, Karte `NDI Screen`: unter `Source` die Quelle wählen (die Liste zeigt,
    was der Rechner im Netz sieht), unter `Display` den Ausgang (`Automatic`: das letzte Display, das
    nicht das Hauptdisplay ist), unter `Picture` Fit (schwarze Balken), Fill (beschnitten) oder
-   Stretch. `Test pattern` zeigt Farbbalken, um das richtige Display zu finden; `Output on` aus gibt
+   Stretch. `Test pattern` zeigt Farbbalken, um das richtige Display zu finden; `Output` aus gibt
    das Display wieder frei.
 
 Jede Wahl geht sofort an den Rechner, er merkt sie sich auch über einen Neustart. Rot wird das Gerät,
@@ -210,15 +212,22 @@ die Quelle sendet. Von Hand prüfen: `http://<adresse>:7472/status` im Browser.
 
 ## 5. Vor der Show: Check
 
-Oben links stehen die drei Modi. `Check` ist zum Einrichten und Prüfen.
+Oben stehen die drei Modi `Check`, `Show` und `Diagnose`; der gewählte ist türkis gefüllt. `Check` ist
+zum Einrichten und Prüfen.
 
-- `Monitor`: die große Ampel mit Begründung, darunter jede Prüfung als Kachel. Sortieren nach
-  Bereich, Problemen oder Name. Klick auf eine Kachel öffnet die Details.
-- `Pre-show check`: `Start pre-show check` lässt jede Prüfung einmal laufen. Bekannte Probleme
-  kannst du quittieren (sie bleiben im Bericht). Dann `Your name` eintragen und
+Türkis ist die Farbe von Pulse und heißt nur „gewählt“ oder „hier klicken“. Ein Zustand steht immer in
+einem eigenen Block mit Symbol: grüner Haken im Kreis, gelbes Dreieck, rotes Quadrat mit Kreuz, grauer
+Ring mit Strich (unbekannt).
+
+- `Monitor`: die große Ampel mit Begründung, darunter jedes Gerät als Kachel. Links in der Kachel steht
+  der Zustand: voll gefüllt bei einem offenen Problem, blass bei allem, was in Ordnung oder quittiert
+  ist. Sortieren nach Bereich, Problemen oder Name, `Problems only` zeigt nur Probleme. Klick auf eine
+  Kachel öffnet die Details; Klick auf einen Bereich links zeigt nur diesen.
+- `Pre-show check`: `Start pre-show check` lässt jede Prüfung einmal laufen, auch während du eine andere
+  Seite ansiehst. Bekannte Probleme quittierst du mit `Known` (sie bleiben im Bericht). Dann `Your name` eintragen und
   `Technology released`. Der Bericht wird als HTML und CSV gespeichert (`Open report`,
   `Show in folder`).
-- `Event log`: alles, was passiert ist, mit Uhrzeit; als CSV exportierbar.
+- `Event log`: alles, was passiert ist, mit Uhrzeit (und Datum, wenn es nicht heute war); als CSV exportierbar.
 
 **Quittieren:** In den Details eines Geräts `Acknowledge`. Ein quittiertes Problem zählt nicht mehr
 für die Ampel, bis das Gerät wieder in Ordnung war. So bleibt die Ampel aussagekräftig, wenn ein
@@ -226,16 +235,18 @@ bekanntes Problem nicht behoben werden kann.
 
 ## 6. Während der Show: Show
 
-`Show` ist ruhig: nur die Ampel und, wenn etwas ist, die Probleme groß. Keine Dialoge. Probleme,
+`Show` ist ruhig: nur die Ampel, die Bereiche und, wenn etwas ist, die Probleme groß. Keine Dialoge. Probleme,
 die noch nicht quittiert sind, blinken langsam. `Sound on new problems` spielt zusätzlich einen Ton. `Light window` öffnet
-die Ampel als eigenes kleines Fenster, z. B. für einen zweiten Bildschirm.
+die Ampel als eigenes Fenster, z. B. für einen zweiten Bildschirm (`F`: Vollbild): links der gefüllte
+Block mit dem Symbol, daneben das Wort und die Gründe.
 
 Die Ampel:
 
 - **Grün** (`ALL OK`): alles antwortet wie erwartet.
 - **Gelb** (`WARNING`): etwas ist auffällig (Verluste, lange Antwortzeiten, niedrige Bildrate,
   ein wichtiges Gerät fehlt), die Show läuft aber.
-- **Rot** (`PROBLEM`): ein kritisches Gerät oder eine kritische Prüfung ist ausgefallen.
+- **Grau** (`NO DATA`): es gibt noch keine Ergebnisse.
+- **Rot** (`DOWN`): ein kritisches Gerät oder eine kritische Prüfung ist ausgefallen.
 
 Pulse wartet ein paar Prüfungen ab, bevor es die Farbe wechselt, damit ein einzelnes verlorenes
 Paket nicht gleich Alarm macht. Ein Gerät, das ständig zwischen gut und schlecht wechselt, wird
@@ -265,7 +276,7 @@ behält die neuesten 100 Aufnahmen (ältere löscht es).
 
 Unter `Show history`:
 
-- Oben die Ampel, darunter eine Zeile pro Gerät. Rechts steht, wie lange es rot war. Blaue Striche sind
+- Oben die Ampel, darunter eine Zeile pro Gerät. Rechts steht, wie lange es rot war. Türkise Striche sind
   Bemerkungen und Quittierungen.
 - Mausrad über den Balken zoomt, Ziehen verschiebt, `Whole show` zeigt wieder alles.
 - Klick auf ein Gerät zeigt seine Messwerte und nur seine Ereignisse.
@@ -277,7 +288,8 @@ Unter `Show history`:
 Unten in der Statusleiste `Status page` einschalten. Pulse zeigt dann die Adresse an, z. B.
 `http://192.168.1.20:7470`. Diese Adresse im Handy-Browser öffnen (gleiches Netz). Die Seite zeigt
 die Ampel, die Probleme und alle Geräte, aktualisiert sich alle zwei Sekunden und kann nichts
-verändern. Standardmäßig ist sie aus. Beim ersten Einschalten fragt die Firewall des Rechners.
+verändern. Antwortet Pulse nicht mehr, wird die Ampel dort grau (`NO CONNECTION`), und die Seite sagt,
+von wann die Angaben darunter sind. Standardmäßig ist sie aus. Beim ersten Einschalten fragt die Firewall des Rechners.
 
 ## 9. Gut zu wissen
 

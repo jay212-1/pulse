@@ -1,5 +1,59 @@
 # Changelog
 
+## 1.8.0
+
+New look
+
+- Buttons carry a block with a drawn symbol in Pulse's teal on the left and the word beside it. Tiles, lights,
+  areas and the navigation are built the same way: a block with the status symbol, filled for an open problem,
+  pale when all is well or acknowledged. Teal means selected or active, never a status.
+- Monitor, Show mode and the light window show a larger, filled light. Long names and causes are cut with "…"
+  instead of running into each other; Show mode scrolls when many devices have a problem.
+- The inventory has its buttons in two rows: adding devices, and what to do with the ticked ones. Pages without
+  content say what to do. What goes wrong is said in a banner on top of the window.
+- "Add check" sits beside the title of the checks. In a small window the details of a device leave the lights
+  more room, and the editor breaks its rows instead of cutting them.
+- The status page has the same look and works better on phones.
+
+Fixed: profiles
+
+- Closing a profile whose changes cannot be saved (stick pulled out, folder gone) lost the changes. It now stays
+  open and says why; only closing again discards them. A failed save is tried again every few seconds, no longer
+  every frame.
+- A damaged file dropped on the window closed the open profile. Opening another profile within a second of an
+  edit lost the edit.
+- "New profile…" in the File menu had no folder to save to. Profiles saved with a byte order mark open.
+
+Fixed: checks and the light
+
+- With many devices the packet limit always served the same ones first; the last ones were hardly checked. Now
+  the one that waits longest is next.
+- A check whose address or port was changed while it ran could show the old place's answer, and the failures
+  counted there. After a run of "unknown" results, old failures no longer count.
+- After the computer's clock was set back, checks, graphs, frame rates and timecode stood still until the old
+  time came again.
+- Switches: a restart was shown for one query only; it now stays yellow for a minute, and the counter's own wrap
+  after 497 days is no restart. A switch that says nothing about PoE still tells its ports. Port lists take
+  "1 - 4", "1–4" and "4-1". Odd PoE and error counters no longer overflow.
+- Projectors: one that keeps the connection half open can no longer hold a check up; faults are shown even when
+  the power state is unknown.
+- Main and backup computer: without a fingerprint of the show from both, Pulse says "cannot compare" instead of
+  "same show". Timecode over midnight is no jump.
+- Import from Blueprint matches models by whole words, and two devices of the same name both arrive.
+- A ping sweep that was stopped no longer counts into the next one.
+- A recording never overwrites another one of the same name.
+
+Fixed: window and status page
+
+- The pre-show check only finished while its page was open.
+- "Every device answers as expected." was also said when problems were acknowledged or devices not checked.
+- A note typed for one device was offered for the next one in Show mode. Diagnose stayed empty when the selected
+  device had been deleted.
+- Diagnose named a network twice when cable and Wi-Fi are both in it.
+- The status page kept the last colour when Pulse no longer answered; the light turns grey now and the page says
+  how old it is. A connection that never answers no longer stops the page.
+- The status page's server closes clients that read nothing, and accepts requests that arrive in pieces.
+
 ## 1.7.0
 
 - Projectors over PJLink (Epson and most other makes with a network port): on, standby, warming up or cooling

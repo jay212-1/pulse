@@ -5,7 +5,7 @@ a show that the desk, stageboxes, NDI sources, Art-Net and sACN universes, table
 and the network are reachable and healthy, and turns all of it into one traffic light with the
 reasons. Written in Rust (egui), for macOS, Windows and Linux.
 
-**Status: 0.7.** Everything planned works; the first release follows (see `docs/FORTSCHRITT.md`).
+What is still to be tried on real devices: `docs/FORTSCHRITT.md` (German).
 How to use it: [Anleitung](docs/ANLEITUNG.md) (German).
 
 - **One profile file** (`.pulse`) per venue or show: devices with their area, address, criticality
