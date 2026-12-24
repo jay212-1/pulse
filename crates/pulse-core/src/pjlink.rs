@@ -134,25 +134,19 @@ fn input(v: &str) -> String {
 }
 
 pub fn judge(r: &Reading, must_be_on: bool) -> (Outcome, String) {
-    let Some(power) = r.power else {
-        return (
-            Outcome::Degraded,
-            "answers PJLink, but not whether it is on".into(),
-        );
-    };
     let (mut fail, mut warn) = (Vec::new(), Vec::new());
-    let state = match power {
-        Power::On => "on",
-        Power::Standby => "in standby",
-        Power::Cooling => "cooling down",
-        Power::WarmingUp => "warming up",
+    let state = match r.power {
+        Some(Power::On) => "on",
+        Some(Power::Standby) => "in standby",
+        Some(Power::Cooling) => "cooling down",
+        Some(Power::WarmingUp) => "warming up",
+        None => "answers PJLink, but not whether it is on",
     };
-    if must_be_on {
-        match power {
-            Power::On => {}
-            Power::WarmingUp => warn.push(state.to_string()),
-            _ => fail.push(state.to_string()),
-        }
+    match r.power {
+        None => warn.push(state.to_string()),
+        Some(Power::WarmingUp) if must_be_on => warn.push(state.to_string()),
+        Some(Power::Standby | Power::Cooling) if must_be_on => fail.push(state.to_string()),
+        _ => {}
     }
     for (w, l) in &r.faults {
         match l {
@@ -171,7 +165,7 @@ pub fn judge(r: &Reading, must_be_on: bool) -> (Outcome, String) {
     if !text.iter().any(|t| t == state) {
         text.push(state.to_string());
     }
-    if power == Power::On {
+    if r.power == Some(Power::On) {
         if !r.input.is_empty() {
             text.push(format!("input {}", r.input));
         }
@@ -301,5 +295,15 @@ mod tests {
         assert_eq!(judge(&odd, true).0, Outcome::Degraded);
         assert_eq!(greeting("SSH-2.0"), None);
         assert_eq!(greeting("PJLINK 1"), None);
+    }
+
+    #[test]
+    fn a_projector_that_reports_a_failure_is_red_even_without_its_power_state() {
+        let r = read(&["%1POWR=ERR4", "%1ERST=020000"]);
+        let (o, m) = judge(&r, false);
+        assert_eq!(o, Outcome::Fail);
+        assert!(m.contains("projector error"), "{m}");
+        assert!(m.contains("lamp error"), "{m}");
+        assert!(m.contains("not whether it is on"), "{m}");
     }
 }

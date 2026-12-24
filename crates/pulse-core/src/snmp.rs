@@ -365,7 +365,9 @@ impl Reading {
                 None
             },
             errors: if port > 0 {
-                num(if_in_errors(port)).unwrap_or(0) + num(if_out_errors(port)).unwrap_or(0)
+                num(if_in_errors(port))
+                    .unwrap_or(0)
+                    .saturating_add(num(if_out_errors(port)).unwrap_or(0))
             } else {
                 0
             },
@@ -385,6 +387,13 @@ fn oper_word(s: i64) -> &'static str {
     }
 }
 
+/// The switch started again between the two readings. Its uptime counts
+/// 1/100 s in 32 bits: after 497 days it starts at 0 without a restart.
+pub fn restarted(prev: &Reading, r: &Reading) -> bool {
+    const ROUND: u64 = u32::MAX as u64 / 100;
+    r.uptime_s < prev.uptime_s && prev.uptime_s < ROUND - 3600
+}
+
 /// How a reading is judged, against the one before (error counters, restarts).
 pub fn judge(prev: Option<&Reading>, r: &Reading) -> (Outcome, String) {
     let who = if r.name.is_empty() {
@@ -392,7 +401,7 @@ pub fn judge(prev: Option<&Reading>, r: &Reading) -> (Outcome, String) {
     } else {
         format!("\"{}\"", r.name)
     };
-    let restarted = prev.is_some_and(|p| r.uptime_s < p.uptime_s);
+    let restarted = prev.is_some_and(|p| restarted(p, r));
     if r.port > 0 {
         let pn = if r.port_name.is_empty() {
             format!("port {}", r.port)
@@ -543,5 +552,28 @@ mod tests {
             ..up.clone()
         };
         assert_eq!(judge(None, &plain).1, "\"Core\" answers, up 16 min");
+    }
+
+    #[test]
+    fn absurd_counters_and_the_uptime_starting_again() {
+        let m = Message {
+            pdu: RESPONSE,
+            vars: vec![
+                (if_in_errors(3), Value::Counter(u64::MAX)),
+                (if_out_errors(3), Value::Counter(u64::MAX)),
+            ],
+            ..Message::get("public", 1, Vec::new())
+        };
+        assert_eq!(Reading::from(&m, 3).errors, u64::MAX);
+        // sysUpTime starts again at 0 after 497 days: no restart.
+        let old = Reading {
+            uptime_s: 42_949_670,
+            ..Reading::default()
+        };
+        let new = Reading {
+            uptime_s: 3,
+            ..Reading::default()
+        };
+        assert_eq!(judge(Some(&old), &new).0, Outcome::Ok);
     }
 }

@@ -231,3 +231,78 @@ fn the_packet_limit_holds_with_many_devices() {
         assert_eq!(s.load.crashes, 0);
     });
 }
+
+#[test]
+fn over_the_packet_limit_every_device_still_gets_its_turn() {
+    let mut p = Profile::default();
+    let ids: Vec<Id> = (0..80)
+        .map(|i| {
+            fast(
+                &mut p,
+                &format!("Dev {i}"),
+                "127.0.0.1",
+                Criticality::Optional,
+                CheckKind::Ping,
+            )
+        })
+        .collect();
+    let opts = Options {
+        max_rate: 20.0,
+        ..Options::default()
+    };
+    let m = Monitor::start(p, opts).unwrap();
+    wait(&m, "a result for every device", 12, |s| {
+        ids.iter().all(|d| {
+            s.engine
+                .device(*d)
+                .is_some_and(|d| d.checks.values().all(|c| c.last.is_some()))
+        })
+    });
+}
+
+/// Takes connections and never answers; counts them.
+fn silent() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let n = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c = n.clone();
+    std::thread::spawn(move || {
+        let mut open = Vec::new();
+        for s in l.incoming() {
+            c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            open.push(s);
+        }
+    });
+    (port, n)
+}
+
+#[test]
+fn a_check_changed_while_it_runs_asks_the_new_place_only() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let ((old, asked_old), (new, asked_new)) = (silent(), silent());
+    let kind = |port| CheckKind::Agent {
+        processes: Vec::new(),
+        min_free_gb: 0.0,
+        port: Some(port),
+    };
+    let mut p = Profile::default();
+    let d = fast(&mut p, "PC", "127.0.0.1", Criticality::Critical, kind(old));
+    p.device_mut(d).unwrap().checks[0].timeout_ms = Some(1000);
+    let m = Monitor::start(p.clone(), Options::default()).unwrap();
+    let until = |n: &std::sync::atomic::AtomicUsize| {
+        let end = Instant::now() + Duration::from_secs(5);
+        while n.load(Relaxed) == 0 {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    // The old question is under way; so is the new one when the old one ends.
+    until(&asked_old);
+    std::thread::sleep(Duration::from_millis(300));
+    p.device_mut(d).unwrap().checks[0].kind = kind(new);
+    m.set_profile(p);
+    until(&asked_new);
+    std::thread::sleep(Duration::from_millis(3500));
+    assert_eq!(asked_old.load(Relaxed), 1, "the old port is still asked");
+    assert!(asked_new.load(Relaxed) > 1);
+}

@@ -51,16 +51,16 @@ impl Running {
         target: Target,
         p: &Profile,
         now: Ms,
-        report: impl Fn(String) + Send + 'static,
+        report: impl Fn(Result<PathBuf, String>) + Send + 'static,
     ) -> (Running, State) {
         let path = free_path(&target.dir, &target.name);
         let (tx, rx) = mpsc::channel::<Vec<String>>();
-        let file = path.clone();
+        let (dir, name) = (target.dir.clone(), target.name.clone());
         let writer = std::thread::Builder::new()
             .name("pulse-recorder".into())
             .spawn(move || {
-                if let Err(e) = write(&file, &rx) {
-                    report(format!("The show is not recorded: {e}"));
+                if let Err(e) = write(&dir, &name, &rx, |p| report(Ok(p))) {
+                    report(Err(format!("The show is not recorded: {e}")));
                 }
             });
         let error = writer.as_ref().err().map(|e| e.to_string());
@@ -94,6 +94,8 @@ impl Running {
         let mut lines = self.rec.take(now);
         if let Some(held) = &mut self.held {
             held.append(&mut lines);
+            // The clock may have been set back.
+            self.started = self.started.min(now);
             if now < self.started + self.after {
                 return;
             }
@@ -135,17 +137,36 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
     p
 }
 
-fn write(path: &Path, rx: &mpsc::Receiver<Vec<String>>) -> std::io::Result<()> {
+/// The file, new for sure: another Pulse may have taken the name by now.
+fn create(dir: &Path, name: &str) -> std::io::Result<(std::fs::File, PathBuf)> {
+    let mut tries = 0;
+    loop {
+        let path = free_path(dir, name);
+        match std::fs::File::create_new(&path) {
+            Ok(f) => return Ok((f, path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && tries < 100 => tries += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn write(
+    dir: &Path,
+    name: &str,
+    rx: &mpsc::Receiver<Vec<String>>,
+    created: impl Fn(PathBuf),
+) -> std::io::Result<()> {
     let mut file: Option<std::fs::File> = None;
     let mut size = 0u64;
     while let Ok(lines) = rx.recv() {
         let f = match &mut file {
             Some(f) => f,
             None => {
-                let dir = path.parent().unwrap_or(Path::new("."));
                 std::fs::create_dir_all(dir)?;
                 tidy(dir);
-                file.insert(std::fs::File::create(path)?)
+                let (f, path) = create(dir, name)?;
+                created(path);
+                file.insert(f)
             }
         };
         let mut text = lines.join("\n");
@@ -197,6 +218,38 @@ mod tests {
         assert!(dir.join("notes.txt").exists());
         std::fs::write(dir.join(format!("Show.{EXTENSION}")), "x").unwrap();
         assert!(free_path(&dir, "Show").ends_with(format!("Show 2.{EXTENSION}")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_recording_never_overwrites_another() {
+        let dir = std::env::temp_dir().join(format!("pulse-rec2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = Profile::default();
+        let t = Target {
+            dir: dir.clone(),
+            name: "Show".into(),
+            after: 0,
+        };
+        // Two Pulses with the same profile start in the same minute; the
+        // files appear only later.
+        let e = Engine::new(&p, 0);
+        let start = || Running::start(t.clone(), &p, 1000, |_| {}).0;
+        let (mut a, mut b) = (start(), start());
+        a.tick(&e, &e.overview(&p), 2000);
+        b.tick(&e, &e.overview(&p), 2000);
+        drop(a);
+        drop(b);
+        let files = list(&dir);
+        assert_eq!(files.len(), 2, "{files:?}");
+        for f in files {
+            let text = std::fs::read_to_string(f).unwrap();
+            assert!(
+                pulse_core::recording::Recording::read(&text)
+                    .unwrap()
+                    .complete
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

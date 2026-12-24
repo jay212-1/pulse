@@ -69,6 +69,8 @@ pub struct CheckState {
     pub bad_run: u32,
     pub fail_run: u32,
     pub unknown_run: u32,
+    /// What was asked where: a result says nothing about anything else.
+    asks: Option<(CheckKind, String, String)>,
 }
 
 impl CheckState {
@@ -99,6 +101,11 @@ impl CheckState {
             Outcome::Unknown => {
                 self.ok_run = 0;
                 self.unknown_run += 1;
+                if self.unknown_run >= fail_after {
+                    // The old failures say nothing about now any more.
+                    self.bad_run = 0;
+                    self.fail_run = 0;
+                }
             }
         }
         let old = self.status;
@@ -246,7 +253,8 @@ impl Engine {
     }
 
     /// Follow the inventory: new devices and checks start unknown, removed
-    /// ones go, disabled ones turn grey.
+    /// ones go, disabled ones turn grey. What was known about another
+    /// address, or before a device was switched off, is forgotten.
     pub fn sync(&mut self, p: &Profile, now: Ms) -> Vec<Event> {
         self.devices.retain(|id, _| p.device(*id).is_some());
         for d in &p.devices {
@@ -255,13 +263,26 @@ impl Engine {
                 cause: "not checked yet".into(),
                 ..DeviceState::default()
             });
-            st.checks
-                .retain(|id, _| d.check(*id).is_some_and(|c| c.enabled));
-            for c in d.checks.iter().filter(|c| c.enabled) {
-                st.checks.entry(c.id).or_insert_with(|| CheckState {
+            let before = st.checks.len();
+            st.checks.retain(|id, s| {
+                let c = d.check(*id).filter(|c| d.enabled && c.enabled);
+                c.is_some_and(|c| {
+                    s.asks.as_ref().is_some_and(|(k, a, i)| {
+                        k.same_question(&c.kind) && *a == d.address && *i == d.interface
+                    })
+                })
+            });
+            if before > 0 && st.checks.is_empty() {
+                st.flips.clear();
+                st.base = Status::Unknown;
+                st.last_seen = None;
+            }
+            for c in d.checks.iter().filter(|c| d.enabled && c.enabled) {
+                let s = st.checks.entry(c.id).or_insert_with(|| CheckState {
                     since: now,
                     ..CheckState::default()
                 });
+                s.asks = Some((c.kind.clone(), d.address.clone(), d.interface.clone()));
             }
         }
         let ids: Vec<Id> = p.devices.iter().map(|d| d.id).collect();
@@ -311,6 +332,22 @@ impl Engine {
             out.extend(self.update(p, id, now));
         }
         out
+    }
+
+    /// This computer's clock was set back by `by` ms: what happened stays as
+    /// long ago as it is.
+    pub fn clock_set_back(&mut self, by: Ms) {
+        let back = |t: &mut Ms| *t = t.saturating_sub(by);
+        for d in self.devices.values_mut() {
+            back(&mut d.since);
+            d.last_seen.iter_mut().for_each(back);
+            d.flips.iter_mut().for_each(back);
+            d.ack.iter_mut().for_each(|a| back(&mut a.at));
+            for c in d.checks.values_mut() {
+                back(&mut c.since);
+                c.last_at.iter_mut().for_each(back);
+            }
+        }
     }
 
     /// Acknowledge a known problem ("Tablet 2 is off on purpose").
@@ -1111,5 +1148,54 @@ mod tests {
         // A deleted switch is no switch.
         p.devices.retain(|d| d.id != a);
         assert_eq!(p.upstream(c), None);
+    }
+
+    #[test]
+    fn another_address_or_switching_off_starts_over() {
+        let mut t = T::new();
+        let d = t.first();
+        for _ in 0..3 {
+            t.feed(d, 0, Outcome::Fail);
+        }
+        assert_eq!(t.status(d), Status::Down);
+        // Renaming keeps what is known.
+        t.p.device_mut(d).unwrap().name = "Stagebox left".into();
+        t.e.sync(&t.p, t.now);
+        assert_eq!(t.status(d), Status::Down);
+        // The old address was down; nobody knows about the new one yet.
+        t.p.device_mut(d).unwrap().address = "10.0.0.99".into();
+        t.e.sync(&t.p, t.now);
+        assert_eq!(t.status(d), Status::Unknown);
+        assert_eq!(t.e.device(d).unwrap().cause, "not checked yet");
+        assert_eq!(t.feed(d, 0, Outcome::Ok), Status::Ok);
+        // Off and on again: green would be a guess.
+        t.p.device_mut(d).unwrap().enabled = false;
+        t.e.sync(&t.p, t.now);
+        t.p.device_mut(d).unwrap().enabled = true;
+        t.e.sync(&t.p, t.now);
+        assert_eq!(t.status(d), Status::Unknown);
+        // The same check asking something else, too; its limits do not matter.
+        t.feed(d, 0, Outcome::Ok);
+        t.p.device_mut(d).unwrap().checks[0].thresholds.latency_ms = 5.0;
+        t.e.sync(&t.p, t.now);
+        assert_eq!(t.status(d), Status::Ok);
+        t.p.device_mut(d).unwrap().checks[0].kind = CheckKind::Tcp { port: 80 };
+        t.e.sync(&t.p, t.now);
+        assert_eq!(t.status(d), Status::Unknown);
+    }
+
+    #[test]
+    fn a_check_that_cannot_run_any_more_does_not_stay_red() {
+        let mut t = T::new();
+        let d = t.first();
+        for _ in 0..4 {
+            t.feed(d, 0, Outcome::Fail);
+        }
+        assert_eq!(t.status(d), Status::Down);
+        t.feed(d, 0, Outcome::Unknown);
+        assert_eq!(t.feed(d, 0, Outcome::Unknown), Status::Down);
+        assert_eq!(t.feed(d, 0, Outcome::Unknown), Status::Unknown);
+        // Red again needs its failures again.
+        assert_eq!(t.feed(d, 0, Outcome::Fail), Status::Unknown);
     }
 }

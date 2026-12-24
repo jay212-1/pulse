@@ -127,6 +127,8 @@ pub struct Shared {
     pub running: usize,
     /// The recording of the show.
     pub recording: crate::recorder::State,
+    /// Which one it is (they are counted).
+    record_no: u64,
 }
 
 enum Cmd {
@@ -176,6 +178,7 @@ impl Monitor {
             },
             running: 0,
             recording: Default::default(),
+            record_no: 0,
         }));
         let found = Arc::new(Mutex::new(Found {
             nics: interfaces::list(),
@@ -298,6 +301,19 @@ impl Bucket {
     }
 }
 
+/// Notices when this computer's clock is set back.
+struct WallClock(Instant, Ms);
+
+impl WallClock {
+    /// By how much, since the last call.
+    fn set_back(&mut self, at: Instant, now: Ms) -> Option<Ms> {
+        let should = self.1 + at.saturating_duration_since(self.0).as_millis() as Ms;
+        *self = WallClock(at, now);
+        // Less is the usual correction over the network.
+        should.checked_sub(now).filter(|by| *by >= 1000)
+    }
+}
+
 /// One check's place in the schedule.
 struct Slot {
     device: Id,
@@ -310,10 +326,20 @@ struct Slot {
     next: Instant,
     /// When the run was due, while the packet limit holds it back.
     held: Option<Instant>,
+    /// Tells this probe from the one it replaced.
+    made: u64,
+}
+
+impl Slot {
+    /// Since when it waits.
+    fn due(&self) -> Instant {
+        self.held.unwrap_or(self.next)
+    }
 }
 
 struct Done {
     check: Id,
+    made: u64,
     probe: Option<Box<dyn Probe>>,
     result: ProbeResult,
     timed_out: bool,
@@ -349,6 +375,8 @@ fn slots_for(p: &Profile, old: &mut BTreeMap<Id, Slot>, now: Instant) -> BTreeMa
     out
 }
 
+static MADE: AtomicU64 = AtomicU64::new(0);
+
 fn new_slot(d: &Device, c: &Check, next: Instant) -> Slot {
     Slot {
         device: d.id,
@@ -358,6 +386,7 @@ fn new_slot(d: &Device, c: &Check, next: Instant) -> Slot {
         probe: Some(probe::make(d, c)),
         next,
         held: None,
+        made: MADE.fetch_add(1, Ordering::Relaxed),
     }
 }
 
@@ -530,6 +559,8 @@ async fn run(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut last_engine_tick = Instant::now();
     let mut recording: Option<crate::recorder::Running> = None;
+    let mut record_no = 0u64;
+    let mut clock = WallClock(Instant::now(), now_ms());
     loop {
         tokio::select! {
             cmd = rx.recv() => {
@@ -586,8 +617,18 @@ async fn run(
                         s.recording = Default::default();
                         if let Some(to) = to {
                             let shared = shared.clone();
-                            let (r, state) = crate::recorder::Running::start(to, &s.profile, now, move |e| {
-                                lock(&shared).recording.error = Some(e);
+                            record_no += 1;
+                            let no = record_no;
+                            s.record_no = no;
+                            let (r, state) = crate::recorder::Running::start(to, &s.profile, now, move |got| {
+                                let mut s = lock(&shared);
+                                // Not about the recording after it.
+                                if s.record_no == no {
+                                    match got {
+                                        Ok(path) => s.recording.path = Some(path),
+                                        Err(e) => s.recording.error = Some(e),
+                                    }
+                                }
                             });
                             s.recording = state;
                             recording = Some(r);
@@ -643,7 +684,7 @@ async fn run(
                     s.load.crashes += 1;
                 }
                 let Some(slot) = slots.get_mut(&done.check) else { continue };
-                if slot.probe.is_some() {
+                if slot.made != done.made {
                     // A result of a probe replaced in the meantime.
                     continue;
                 }
@@ -669,6 +710,15 @@ async fn run(
             }
             _ = tick.tick() => {
                 let at = Instant::now();
+                if let Some(by) = clock.set_back(at, now_ms()) {
+                    tracing::info!("the clock was set back by {by} ms");
+                    found::lock(&found).clock_set_back(by);
+                    let mut s = lock(&shared);
+                    s.engine.clock_set_back(by);
+                    s.history.clock_set_back(by);
+                    s.load.since = s.load.since.saturating_sub(by);
+                    s.overview = s.engine.overview(&s.profile);
+                }
                 if at.duration_since(last_drain) >= Duration::from_millis(200) {
                     last_drain = at;
                     ls.registry.drain(&found);
@@ -704,10 +754,17 @@ async fn run(
                 let mut bytes = 0u64;
                 let mut throttled = 0u64;
                 let mut delayed = Duration::ZERO;
-                for (id, slot) in slots.iter_mut() {
-                    if slot.next > at || slot.probe.is_none() {
-                        continue;
-                    }
+                // The one waiting longest first: over the packet limit every
+                // check runs later, but none is left out.
+                let mut due: Vec<(Instant, Id)> = slots
+                    .iter()
+                    .filter(|(_, sl)| sl.next <= at && sl.probe.is_some())
+                    .map(|(id, sl)| (sl.due(), *id))
+                    .collect();
+                due.sort_unstable();
+                let mut full = false;
+                for (_, id) in &due {
+                    let Some(slot) = slots.get_mut(id) else { continue };
                     // Bound to the device's interface: from its address, or not at all.
                     let bound = !slot.interface.is_empty()
                         && !slot.check.kind.passive();
@@ -728,13 +785,13 @@ async fn run(
                     };
                     let Some(mut p) = slot.probe.take() else { continue };
                     let cost = p.cost(&ctx);
-                    if !bucket.take(cost) {
+                    if cost > 0 && (full || !bucket.take(cost)) {
+                        full = true;
                         slot.probe = Some(p);
                         if slot.held.is_none() {
                             slot.held = Some(slot.next);
                             throttled += 1;
                         }
-                        slot.next = at + Duration::from_millis(100);
                         continue;
                     }
                     if let Some(due) = slot.held.take() {
@@ -754,7 +811,7 @@ async fn run(
                     // Hard limit: the probe's own timeouts, all requests, plus a margin.
                     let hard = ctx.timeout * ctx.ping_count + Duration::from_millis(200 * u64::from(ctx.ping_count) + 2000);
                     let tx = done_tx.clone();
-                    let check = *id;
+                    let (check, made) = (*id, slot.made);
                     let task = tokio::spawn(async move {
                         if let Some(why) = blocked {
                             let mut r = ProbeResult::new(Outcome::Unknown, Depth::Reachable, why);
@@ -766,15 +823,17 @@ async fn run(
                     });
                     tokio::spawn(async move {
                         let done = match task.await {
-                            Ok((p, Ok(result))) => Done { check, probe: Some(p), result, timed_out: false },
+                            Ok((p, Ok(result))) => Done { check, made, probe: Some(p), result, timed_out: false },
                             Ok((p, Err(_))) => Done {
                                 check,
+                                made,
                                 probe: Some(p),
                                 result: ProbeResult::new(Outcome::Fail, Depth::Reachable, "no result in time (probe timed out)"),
                                 timed_out: true,
                             },
                             Err(e) => Done {
                                 check,
+                                made,
                                 probe: None,
                                 result: ProbeResult::new(Outcome::Unknown, Depth::Reachable, format!("check crashed: {e}")),
                                 timed_out: false,
@@ -845,5 +904,41 @@ mod tests {
         let taken = (0..30).filter(|_| b.take(1)).count();
         assert_eq!(taken, 10);
         assert!(!b.take(1));
+    }
+
+    #[test]
+    fn a_clock_set_back_is_noticed_a_sleep_is_not() {
+        let t = Instant::now();
+        let mut c = WallClock(t, 10_000_000);
+        let s = |n: u64| t + Duration::from_secs(n);
+        assert_eq!(c.set_back(s(1), 10_001_000), None);
+        // Asleep for an hour: the clock goes on, the timer does not.
+        assert_eq!(c.set_back(s(2), 13_602_000), None);
+        assert_eq!(c.set_back(s(3), 10_003_000), Some(3_600_000));
+        assert_eq!(c.set_back(s(4), 10_003_700), None);
+    }
+
+    #[test]
+    fn after_the_clock_was_set_back_old_findings_stay_old() {
+        let from = Ipv4Addr::new(10, 0, 0, 9);
+        let mut f = Found::default();
+        let t = 100_000_000;
+        for i in 0..40 {
+            f.artnet
+                .universes
+                .entry(1)
+                .or_default()
+                .record(from, 512, t + i * 50);
+        }
+        let now = t + 2000 - 3_600_000;
+        assert!(
+            f.artnet.universes[&1].fps(now) > 0.0,
+            "looks alive for an hour"
+        );
+        f.clock_set_back(3_600_000);
+        assert!(f.artnet.universes[&1].fps(now) > 15.0);
+        assert_eq!(f.artnet.universes[&1].fps(now + 5000), 0.0);
+        f.prune(now + 70_000);
+        assert!(f.artnet.universes.is_empty());
     }
 }

@@ -7,6 +7,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Largest answer read (the agent's is about 1 kB).
 const MAX_ANSWER: usize = 256 * 1024;
+/// How long a reader may take for an answer.
+const WRITE_TIME: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// `GET path` from `ip:port`: (status code, body).
 pub async fn get(
@@ -39,7 +41,8 @@ pub async fn get(
             .map_err(|e| e.to_string())?;
         let mut buf = Vec::new();
         let mut chunk = [0u8; 8192];
-        loop {
+        // Some keep the connection open: complete is what has its length.
+        while !complete(&buf) {
             let n = s.read(&mut chunk).await.map_err(|e| e.to_string())?;
             if n == 0 {
                 break;
@@ -55,6 +58,17 @@ pub async fn get(
         Ok(r) => r,
         Err(_) => Err(format!("TCP {port}: no answer in time")),
     }
+}
+
+/// The head is there, and as much of the body as it promises.
+fn complete(b: &[u8]) -> bool {
+    let Some(end) = b.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(&b[..end]).to_ascii_lowercase();
+    head.lines()
+        .find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok())
+        .is_some_and(|n: usize| b.len() - end - 4 >= n)
 }
 
 pub(crate) fn parse_response(b: &[u8]) -> Option<(u16, String)> {
@@ -124,7 +138,7 @@ pub async fn read_request(s: &mut tokio::net::TcpStream) -> Option<(String, Stri
     Some((first.next()?.to_string(), first.next()?.to_string()))
 }
 
-/// Write an answer and close.
+/// Write an answer and close; gives up on a reader that stopped reading.
 pub async fn respond(s: &mut tokio::net::TcpStream, status: u16, ty: &str, body: &[u8]) {
     let reason = match status {
         200 => "OK",
@@ -136,9 +150,12 @@ pub async fn respond(s: &mut tokio::net::TcpStream, status: u16, ty: &str, body:
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {ty}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    let _ = s.write_all(head.as_bytes()).await;
-    let _ = s.write_all(body).await;
-    let _ = s.shutdown().await;
+    let write = async {
+        s.write_all(head.as_bytes()).await?;
+        s.write_all(body).await?;
+        s.shutdown().await
+    };
+    let _ = tokio::time::timeout(WRITE_TIME, write).await;
 }
 
 /// An answer of a [`serve`] handler.
@@ -239,5 +256,40 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(r, (200, "GET /status?x=1".into()));
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_complete_at_its_length_not_at_the_end_of_the_connection() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            read_request(&mut s).await.unwrap();
+            let a = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}";
+            s.write_all(a).await.unwrap();
+            // Keeps the connection open.
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        });
+        let me = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let r = get(me, port, "/", None, Duration::from_secs(1)).await;
+        assert_eq!(r, Ok((200, "{}".into())));
+    }
+
+    /// Phones that fell asleep in the middle of an answer.
+    #[tokio::test]
+    async fn readers_that_stopped_reading_do_not_hold_their_place_for_ever() {
+        let (_keep, mut s) = {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let c = tokio::net::TcpStream::connect(l.local_addr().unwrap())
+                .await
+                .unwrap();
+            (c, l.accept().await.unwrap().0)
+        };
+        let body = vec![b'x'; 64 * 1024 * 1024];
+        let done = tokio::time::timeout(
+            WRITE_TIME + Duration::from_secs(3),
+            respond(&mut s, 200, "text/plain", &body),
+        );
+        assert!(done.await.is_ok(), "still writing");
     }
 }

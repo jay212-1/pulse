@@ -59,7 +59,18 @@ pub fn read(json: &str) -> Result<Exchange, String> {
 /// The preset for a device of `kind` and `model`.
 pub fn preset_for(kind: &str, model: &str) -> Preset {
     let m = model.to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| m.contains(w));
+    // As words: "Rio1608" is a Rio, "scenario" and "workstation" are not.
+    let has = |words: &[&str]| {
+        words.iter().any(|w| {
+            m.match_indices(w).any(|(i, _)| {
+                let before = m[..i].chars().next_back();
+                let after = m[i + w.len()..].chars().next();
+                !before.is_some_and(char::is_alphanumeric)
+                    && (w.ends_with(|c: char| c.is_ascii_digit())
+                        || !after.is_some_and(char::is_alphabetic))
+            })
+        })
+    };
     if has(&["x32", "m32"]) {
         return Preset::X32;
     }
@@ -75,7 +86,7 @@ pub fn preset_for(kind: &str, model: &str) -> Preset {
     if has(&["grandma3", "grand ma3", "ma3"]) {
         return Preset::GrandMa3;
     }
-    if has(&["dante", "rio", "tio", "ri8", "ro8", "ri16"]) {
+    if m.contains("dante") || has(&["rio", "tio", "ri8", "ro8", "ri16"]) {
         return Preset::DanteDevice;
     }
     match kind {
@@ -122,6 +133,8 @@ impl Profile {
         if self.venue.is_empty() {
             self.venue = x.production.venue.trim().to_string();
         }
+        // Two devices of one name in the file are two devices.
+        let mut there: Vec<_> = self.devices.iter().map(|d| d.id).collect();
         for d in &x.devices {
             let name = d.name.trim();
             if name.is_empty() {
@@ -131,8 +144,9 @@ impl Profile {
             if let Some(have) = self
                 .devices
                 .iter_mut()
-                .find(|h| h.name.trim().eq_ignore_ascii_case(name))
+                .find(|h| there.contains(&h.id) && h.name.trim().eq_ignore_ascii_case(name))
             {
+                there.retain(|id| *id != have.id);
                 let mut changed = false;
                 if have.address.trim().is_empty() && !address.is_empty() {
                     have.address = address.into();
@@ -258,5 +272,43 @@ mod tests {
         // Importing again changes nothing.
         assert_eq!(p.import_exchange(&x), Imported::default());
         assert_eq!(p.devices.len(), 4);
+    }
+
+    #[test]
+    fn a_model_is_found_by_its_words_not_by_letters_inside_others() {
+        for (kind, model) in [
+            ("other", "Lenovo ThinkStation"),
+            ("other", "Dell Precision Workstation"),
+            ("other", "Sennheiser base station"),
+            ("other", "Swing arm"),
+            ("other", "Scenario controller"),
+        ] {
+            assert_eq!(preset_for(kind, model), Preset::Generic, "{model}");
+        }
+        assert_eq!(
+            preset_for("stagebox", "Yamaha Tio1608-D"),
+            Preset::DanteDevice
+        );
+        assert_eq!(preset_for("stagebox", "Ri8-D"), Preset::DanteDevice);
+        assert_eq!(preset_for("console", "Midas M32R Live"), Preset::X32);
+        assert_eq!(preset_for("console", "Behringer WING-BK"), Preset::Wing);
+        assert_eq!(preset_for("console", "MA3 onPC"), Preset::GrandMa3);
+        assert_eq!(preset_for("console", "Behringer XR18"), Preset::XAir);
+    }
+
+    #[test]
+    fn two_devices_of_the_same_name_both_come_over() {
+        let x = read(
+            r#"{"format":"showtime-exchange","version":1,"devices":[
+              {"name":"Tablet","kind":"other","address":"10.0.0.1"},
+              {"name":"Tablet","kind":"other","address":"10.0.0.2"}]}"#,
+        )
+        .unwrap();
+        let mut p = Profile::default();
+        assert_eq!(p.import_exchange(&x).added, 2);
+        let at: Vec<&str> = p.devices.iter().map(|d| d.address.as_str()).collect();
+        assert_eq!(at, vec!["10.0.0.1", "10.0.0.2"]);
+        assert_eq!(p.import_exchange(&x), Imported::default());
+        assert_eq!(p.devices.len(), 2);
     }
 }

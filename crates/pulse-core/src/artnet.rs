@@ -231,6 +231,13 @@ impl Universe {
         self.channels = channels;
         self.sources.insert(from, now);
     }
+    pub(crate) fn clock_set_back(&mut self, by: Ms) {
+        let back = |t: &mut Ms| *t = t.saturating_sub(by);
+        self.frames.iter_mut().for_each(back);
+        self.first.iter_mut().for_each(back);
+        self.last.iter_mut().for_each(back);
+        self.sources.values_mut().for_each(back);
+    }
     /// Frames per second over the last two seconds (or since the first
     /// frame, if that is more recent: no false "too few" right at the start).
     pub fn fps(&self, now: Ms) -> f64 {
@@ -285,6 +292,15 @@ impl Seen {
                 self.nodes.insert(ip, (*r, now));
             }
             Packet::Poll => {}
+        }
+    }
+    /// This computer's clock was set back by `by` ms.
+    pub fn clock_set_back(&mut self, by: Ms) {
+        for (_, t) in self.nodes.values_mut() {
+            *t = t.saturating_sub(by);
+        }
+        for u in self.universes.values_mut() {
+            u.clock_set_back(by);
         }
     }
     /// Forget what has not been seen for a minute.

@@ -51,6 +51,8 @@ pub enum State {
 pub struct Input {
     pub state: State,
     pub watch: Watch,
+    /// The clock of `watch`.
+    pub clock: Clock,
 }
 
 pub type Inputs = BTreeMap<Key, Input>;
@@ -145,17 +147,26 @@ fn listen(key: &Key, found: &Arc<Mutex<Found>>, stop: &AtomicBool) {
 }
 
 /// Instants as unix ms, without the jumps of a clock being set.
-struct Clock(Instant, f64);
+#[derive(Clone, Copy, Debug)]
+pub struct Clock(Instant, f64);
 
-impl Clock {
-    fn new() -> Self {
+impl Default for Clock {
+    fn default() -> Self {
         let unix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs_f64() * 1000.0)
             .unwrap_or(0.0);
         Clock(Instant::now(), unix)
     }
-    fn now(&self) -> f64 {
+}
+
+impl Clock {
+    /// The clock of an input (each has one, its probe uses it, too).
+    fn of(found: &Mutex<Found>, key: &Key) -> Clock {
+        let f = lock(found);
+        f.timecode.get(key).map(|i| i.clock).unwrap_or_default()
+    }
+    pub fn now(&self) -> f64 {
         self.1 + self.0.elapsed().as_secs_f64() * 1000.0
     }
 }
@@ -179,7 +190,7 @@ fn mtc(
     c.port = 0;
     let session = sm_rtpmidi::Session::start(c)
         .map_err(|e| State::Blocked(format!("cannot open an RTP-MIDI session: {e}")))?;
-    let clock = Clock::new();
+    let clock = Clock::of(found, key);
     let mut rx = MtcReceiver::new();
     let (f, k) = (found.clone(), key.clone());
     session.set_receiver(Box::new(move |bytes| {
@@ -287,7 +298,7 @@ fn ltc(
         key,
         State::Open(format!("{name}, input {}", channel + 1)),
     );
-    let clock = Clock::new();
+    let clock = Clock::of(found, key);
     let mut decoder = LtcDecoder::new(rate);
     let (mut frames, mut pushed) = (Vec::new(), 0u64);
     while !stop.load(Ordering::Relaxed) && !broken.load(Ordering::Relaxed) {
@@ -348,8 +359,9 @@ pub(crate) struct TimecodeProbe {
     pub key: Key,
     pub rate: Option<FrameRate>,
     pub must_run: bool,
-    /// Dropouts and jumps up to here are in the event log.
-    pub told: Ms,
+    /// Dropouts and jumps up to here are in the event log (by the input's
+    /// clock; `None`: not run yet).
+    pub told: Option<Ms>,
 }
 
 impl Probe for TimecodeProbe {
@@ -363,10 +375,13 @@ impl Probe for TimecodeProbe {
                 Key::Mtc(..) => "MTC over RTP-MIDI",
                 Key::Ltc(..) => "LTC on an audio input",
             };
-            let now = crate::monitor::now_ms();
             let Some(i) = lock(&ctx.found).timecode.get(&self.key).cloned() else {
                 return unknown(Depth::Data, "not listening", via);
             };
+            // Not this computer's clock: that may be set, or stand still
+            // while it sleeps.
+            let now = i.clock.now() as Ms;
+            let told = *self.told.get_or_insert(now);
             let from = match &i.state {
                 State::Starting => return unknown(Depth::Data, "connecting", via),
                 State::Blocked(e) => return unknown(Depth::Data, e.clone(), via),
@@ -384,7 +399,8 @@ impl Probe for TimecodeProbe {
                     r.metrics.push((Metric::Fps, fps));
                 }
             }
-            (r.notes, self.told) = i.watch.news(self.told);
+            let (notes, newest) = i.watch.news(told);
+            (r.notes, self.told) = (notes, Some(newest));
             r.via = via.into();
             r.raw = format!(
                 "from \"{from}\", position {}, {} dropouts, {} jumps",
@@ -394,5 +410,47 @@ impl Probe for TimecodeProbe {
             );
             r
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_clock_that_was_set_does_not_stop_the_timecode() {
+        let key = Key::Ltc(String::new(), 0);
+        let ctx = Ctx::simple(Duration::from_secs(1));
+        // This computer's clock was set by an hour since the input opened.
+        let clock = Clock(
+            Instant::now(),
+            crate::monitor::now_ms() as f64 - 3_600_000.0,
+        );
+        let mut i = Input {
+            state: State::Open("Line in".into()),
+            watch: Watch::default(),
+            clock,
+        };
+        for f in 0..100u64 {
+            i.watch.heard(Heard {
+                tc: sm_timecode::Timecode::from_frame_number(f, FrameRate::F25),
+                rate: Some(FrameRate::F25),
+                drop_frame: false,
+                at: clock.now() - (100 - f) as f64 * 40.0,
+                full: false,
+            });
+        }
+        lock(&ctx.found).timecode.insert(key.clone(), i);
+        let mut p = TimecodeProbe {
+            key,
+            rate: None,
+            must_run: true,
+            told: None,
+        };
+        let r = p.run(&ctx).await;
+        assert_eq!(
+            (r.outcome, r.message.as_str()),
+            (Outcome::Ok, "runs, 25 fps")
+        );
     }
 }

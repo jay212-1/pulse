@@ -157,8 +157,11 @@ impl Ports {
                 errors: num(&r[2]).unwrap_or(0),
             })
             .collect();
-        let sum = |c: usize| poe_main.rows.values().filter_map(|r| num(&r[c])).sum();
-        let (most, now): (u64, u64) = (sum(0), sum(1));
+        let sum = |c: usize| {
+            let v = poe_main.rows.values().filter_map(|r| num(&r[c]));
+            v.fold(0u64, u64::saturating_add)
+        };
+        let (most, now) = (sum(0), sum(1));
         Ports {
             ports: list,
             poe: (most > 0).then_some((now, most)),
@@ -220,14 +223,19 @@ impl Ports {
     }
 }
 
-/// "1-4, 8" -> 1, 2, 3, 4, 8. What is no number is left out.
+/// "1-4, 8" -> 1, 2, 3, 4, 8 (also "1 - 4" and with a long dash). What is
+/// no number is left out.
 pub fn port_list(s: &str) -> Vec<u32> {
     let mut v: Vec<u32> = Vec::new();
+    let mut s = s.replace(['\u{2013}', '\u{2014}'], "-");
+    while s.contains(" -") || s.contains("- ") {
+        s = s.replace(" -", "-").replace("- ", "-");
+    }
     for part in s.split([',', ';', ' ']).filter(|p| !p.is_empty()) {
         match part.split_once('-') {
             Some((a, b)) => {
                 if let (Ok(a), Ok(b)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
-                    v.extend((a..=b).take(1024));
+                    v.extend((a.min(b)..=a.max(b)).take(1024));
                 }
             }
             None => v.extend(part.parse::<u32>().ok()),
@@ -511,5 +519,29 @@ mod tests {
         assert_eq!(port_list("1-3, 8;10 x 3"), vec![1, 2, 3, 8, 10]);
         assert!(port_list("").is_empty());
         assert_eq!(port_list("1-4000000000").len(), 1024);
+    }
+
+    #[test]
+    fn port_lists_as_people_write_them() {
+        assert_eq!(port_list("1 - 4, 8"), vec![1, 2, 3, 4, 8]);
+        assert_eq!(port_list("1\u{2013}3 5"), vec![1, 2, 3, 5]);
+        assert_eq!(port_list("4-1"), vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn absurd_numbers_do_no_harm() {
+        let mut main = Walk::new(poe_main_columns());
+        for i in 0..3 {
+            main.rows.insert(
+                vec![i],
+                vec![
+                    Some(Value::Counter(u64::MAX)),
+                    Some(Value::Counter(u64::MAX)),
+                ],
+            );
+        }
+        let none = || Walk::new(Vec::new());
+        let p = Ports::from(&none(), &main, &none());
+        assert_eq!(p.poe, Some((u64::MAX, u64::MAX)));
     }
 }

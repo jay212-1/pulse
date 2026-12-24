@@ -97,8 +97,8 @@ struct Last {
 pub struct Watch {
     rate: Option<FrameRate>,
     last: Option<Last>,
-    /// (time, frame) since the last gap or jump.
-    steady: VecDeque<(f64, u64)>,
+    /// (time, frame) since the last gap or jump; before 0: before midnight.
+    steady: VecDeque<(f64, i64)>,
     pub dropouts: VecDeque<Dropout>,
     pub jumps: VecDeque<Jump>,
 }
@@ -106,6 +106,16 @@ pub struct Watch {
 fn per_second(rate: FrameRate) -> f64 {
     let (n, d) = rate.rational();
     n as f64 / d as f64
+}
+
+fn frames_of_a_day(rate: FrameRate) -> u64 {
+    let last = Timecode {
+        hours: 23,
+        minutes: 59,
+        seconds: 59,
+        frames: (rate.nominal() - 1) as u8,
+    };
+    last.to_frame_number(rate) + 1
 }
 
 impl Watch {
@@ -124,7 +134,7 @@ impl Watch {
         if h.full {
             self.steady.clear();
         } else {
-            self.steady.push_back((h.at, frame));
+            self.steady.push_back((h.at, frame as i64));
             while self
                 .steady
                 .front()
@@ -168,9 +178,15 @@ impl Watch {
     fn compare(&mut self, l: &Last, h: &Heard, frame: u64, rate: FrameRate) {
         let gap = h.at - l.at;
         let expected = l.frame as f64 + gap / 1000.0 * per_second(rate);
-        let off = (frame as f64 - expected).abs();
+        let day = frames_of_a_day(rate) as f64;
+        // 23:59:59 goes on with 00:00:00.
+        let off = (frame as f64 - expected).rem_euclid(day);
+        let off = off.min(day - off);
         let right = off <= TOLERANCE_FRAMES + gap / 1000.0 * per_second(rate) * 0.02;
         if right && gap <= GAP_MS {
+            if frame < l.frame && (l.frame - frame) as f64 > day / 2.0 {
+                self.steady.iter_mut().for_each(|(_, f)| *f -= day as i64);
+            }
             return;
         }
         self.steady.clear();
@@ -405,5 +421,17 @@ mod tests {
         w.heard(mtc(5000, 1700.0, false));
         assert!(w.running(1700));
         assert!(w.jumps.is_empty());
+    }
+
+    #[test]
+    fn midnight_is_no_jump() {
+        let mut w = Watch::default();
+        let day = 24 * 3600 * 25;
+        for i in 0..400u64 {
+            ltc(&mut w, (day - 200 + i) % day, i as f64 * 40.0);
+        }
+        assert_eq!((w.dropouts.len(), w.jumps.len()), (0, 0));
+        assert_eq!(w.judge(Some(R), true, 15_960).0, Outcome::Ok);
+        assert!(w.measured_fps().is_some_and(|f| (f - 25.0).abs() < 0.01));
     }
 }

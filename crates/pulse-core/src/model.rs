@@ -265,6 +265,30 @@ impl CheckKind {
             _ => 1500,
         }
     }
+    /// Both ask the same thing; only what is expected of the answer (limits,
+    /// "must be on") may differ.
+    pub fn same_question(&self, other: &CheckKind) -> bool {
+        let plain = |k: &CheckKind| {
+            let mut k = k.clone();
+            match &mut k {
+                CheckKind::ArtNetUniverse { min_fps, .. }
+                | CheckKind::SacnUniverse { min_fps, .. } => *min_fps = 0.0,
+                CheckKind::Agent {
+                    processes,
+                    min_free_gb,
+                    ..
+                } => (*processes, *min_free_gb) = (Vec::new(), 0.0),
+                CheckKind::SwitchPorts {
+                    gigabit, max_load, ..
+                } => (*gigabit, *max_load) = (String::new(), 0.0),
+                CheckKind::PjLink { must_be_on, .. } => *must_be_on = false,
+                CheckKind::Timecode { rate, must_run, .. } => (*rate, *must_run) = (None, false),
+                _ => {}
+            }
+            k
+        };
+        plain(self) == plain(other)
+    }
     /// The check reads what the listeners found (it sends nothing itself).
     pub fn passive(&self) -> bool {
         matches!(

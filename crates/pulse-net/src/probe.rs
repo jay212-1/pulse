@@ -147,7 +147,7 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
             key: crate::timecode::Key::new(&device.address, source),
             rate: *rate,
             must_run: *must_run,
-            told: now_ms(),
+            told: None,
         }),
         CheckKind::Mdns { service, instance } => Box::new(MdnsProbe {
             target,

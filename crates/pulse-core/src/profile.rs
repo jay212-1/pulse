@@ -47,6 +47,8 @@ pub fn migrate(mut doc: Value) -> Result<Value, FileError> {
 }
 
 pub fn parse(text: &str) -> Result<Profile, FileError> {
+    // Some editors put a byte order mark in front.
+    let text = text.trim_start_matches('\u{feff}');
     let doc: Value = serde_json::from_str(text).map_err(|e| FileError::Parse(e.to_string()))?;
     if !doc.is_object() {
         return Err(FileError::Parse("expected a JSON object".into()));
@@ -60,16 +62,23 @@ pub fn parse(text: &str) -> Result<Profile, FileError> {
 
 /// Ids unique and `next_id` above all of them (a hand-edited or merged file may be off).
 fn repair_ids(p: &mut Profile) {
+    /// Ids above this are nonsense, and would leave no room for new ones.
+    const MOST: u64 = u64::MAX / 2;
     let mut seen = std::collections::HashSet::new();
-    let mut next = p.max_id().max(p.next_id.saturating_sub(1)) + 1;
+    let ids = p
+        .devices
+        .iter()
+        .flat_map(|d| std::iter::once(d.id).chain(d.checks.iter().map(|c| c.id)));
+    let next = ids.chain([p.next_id.saturating_sub(1)]);
+    let mut next = next.filter(|id| *id < MOST).max().unwrap_or(0) + 1;
     for d in &mut p.devices {
-        if d.id == 0 || !seen.insert(d.id) {
+        if d.id == 0 || d.id >= MOST || !seen.insert(d.id) {
             d.id = next;
             seen.insert(next);
             next += 1;
         }
         for c in &mut d.checks {
-            if c.id == 0 || !seen.insert(c.id) {
+            if c.id == 0 || c.id >= MOST || !seen.insert(c.id) {
                 c.id = next;
                 seen.insert(next);
                 next += 1;
@@ -174,5 +183,34 @@ mod tests {
         ));
         assert!(matches!(parse("[1,2]"), Err(FileError::Parse(_))));
         assert!(matches!(parse("not json"), Err(FileError::Parse(_))));
+    }
+
+    #[test]
+    fn a_byte_order_mark_and_the_largest_id_are_no_trouble() {
+        let p = parse("\u{feff}{ \"name\": \"X\" }").unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(p.name, "X");
+        let mut p = parse(
+            r#"{ "next_id": 18446744073709551615, "devices": [
+                { "id": 18446744073709551615, "name": "A" }, { "id": 0, "name": "B" } ] }"#,
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let c = p.add_device(DeviceKind::Other, "C", "");
+        let mut ids: Vec<_> = p.devices.iter().map(|d| d.id).collect();
+        assert!(ids.contains(&c));
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), 3);
+    }
+
+    #[test]
+    fn a_check_this_pulse_does_not_know_is_refused_not_dropped() {
+        let p = parse(
+            r#"{ "name": "X", "devices": [ { "id": 1, "name": "SB", "address": "10.0.0.2",
+            "checks": [ { "id": 2, "kind": { "type": "Ping" } }, { "id": 3, "kind": { "type": "Smoke" } } ] } ] }"#,
+        );
+        assert!(
+            matches!(p, Err(FileError::Parse(ref e)) if e.contains("Smoke")),
+            "{p:?}"
+        );
     }
 }

@@ -186,6 +186,16 @@ impl Seen {
         )
     }
 
+    /// This computer's clock was set back by `by` ms.
+    pub fn clock_set_back(&mut self, by: Ms) {
+        for u in self.universes.values_mut() {
+            u.clock_set_back(by);
+        }
+        for s in self.sources.values_mut().flat_map(|m| m.values_mut()) {
+            s.at = s.at.saturating_sub(by);
+        }
+    }
+
     pub fn prune(&mut self, now: Ms) {
         self.universes
             .retain(|_, u| u.last.is_some_and(|t| t + 60_000 >= now));

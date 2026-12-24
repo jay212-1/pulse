@@ -163,6 +163,8 @@ impl Recorder {
 
     /// The lines to write now; measurements go in every [`BUCKET_MS`].
     pub fn take(&mut self, now: Ms) -> Vec<String> {
+        // The clock may have been set back.
+        self.flushed = self.flushed.min(now);
         if now >= self.flushed + BUCKET_MS {
             self.values(now);
         }
@@ -423,5 +425,24 @@ mod tests {
         let rec = Recording::read(&file.join("\n")).unwrap();
         assert_eq!(rec.devices.len(), 1);
         assert!(rec.spans[&d].last().unwrap().to < 60_000);
+    }
+
+    #[test]
+    fn a_clock_set_back_does_not_stop_the_measurements() {
+        let mut p = Profile::default();
+        p.add_device(DeviceKind::Other, "A", "10.0.0.1");
+        let check = p.devices[0].checks[0].id;
+        let mut r = Recorder::new(&p, "1", 3_600_000);
+        // Set back by half an hour: measurements still go in every 10 s.
+        let mut lines = 0;
+        for s in 0..60u64 {
+            r.result(check, &result(true, 1.0));
+            lines += r
+                .take(1_800_000 + s * 1000)
+                .iter()
+                .filter(|l| l.contains("values"))
+                .count();
+        }
+        assert!(lines >= 5, "{lines}");
     }
 }

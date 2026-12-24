@@ -188,6 +188,26 @@ impl Found {
         discovery::report(p, &self.sightings(), swept)
     }
 
+    /// This computer's clock was set back by `by` ms: without this, what
+    /// went away would look alive until the clock is where it was.
+    pub fn clock_set_back(&mut self, by: Ms) {
+        let back = |t: &mut Ms| *t = t.saturating_sub(by);
+        self.artnet.clock_set_back(by);
+        self.sacn.clock_set_back(by);
+        self.consoles.values_mut().for_each(|c| back(&mut c.at));
+        self.mdns.values_mut().for_each(|s| back(&mut s.at));
+        for l in [
+            &mut self.artnet_state,
+            &mut self.sacn_state,
+            &mut self.mdns_state,
+        ] {
+            if let Listener::On(t) = l {
+                back(t);
+            }
+        }
+        self.last_scan.iter_mut().for_each(back);
+    }
+
     /// Forget what was not seen for a minute.
     pub fn prune(&mut self, now: Ms) {
         self.artnet.prune(now);

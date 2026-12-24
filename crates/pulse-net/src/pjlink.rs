@@ -45,6 +45,14 @@ impl PjLinkProbe {
 
     /// The reading, what was answered, and how long the greeting took.
     async fn ask(&mut self, ctx: &Ctx) -> Result<(Reading, String, f64), (Depth, String)> {
+        // Every answer may take its time, all together must end before the
+        // monitor gives up on the check.
+        let until = Instant::now() + ctx.timeout + Duration::from_millis(1500);
+        let left = || {
+            until
+                .saturating_duration_since(Instant::now())
+                .min(ctx.timeout)
+        };
         let ip = self
             .target
             .ip(ctx.timeout)
@@ -62,7 +70,7 @@ impl PjLinkProbe {
                 _ => TcpStream::connect(to).await,
             }
         };
-        let mut s = match tokio::time::timeout(ctx.timeout, open).await {
+        let mut s = match tokio::time::timeout(left(), open).await {
             Ok(Ok(s)) => s,
             Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
                 return Err((Depth::Reachable, "PJLink: connection refused".into()))
@@ -70,9 +78,7 @@ impl PjLinkProbe {
             Ok(Err(e)) => return Err((Depth::Reachable, format!("PJLink: {e}"))),
             Err(_) => return Err((Depth::Reachable, "PJLink: no answer in time".into())),
         };
-        let first = line(&mut s, ctx.timeout)
-            .await
-            .map_err(|e| (Depth::Port, e))?;
+        let first = line(&mut s, left()).await.map_err(|e| (Depth::Port, e))?;
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         let g = greeting(&first).ok_or((Depth::Port, "answers, but not PJLink".to_string()))?;
         if matches!(g, Greeting::Password(_)) && self.password.is_empty() {
@@ -89,7 +95,7 @@ impl PjLinkProbe {
             s.write_all(text.as_bytes())
                 .await
                 .map_err(|e| (Depth::Answers, e.to_string()))?;
-            match line(&mut s, ctx.timeout).await {
+            match line(&mut s, left()).await {
                 Ok(l) => {
                     r.take(&l).map_err(|e| (Depth::Answers, e))?;
                     raw.push_str(&l);
@@ -195,5 +201,44 @@ mod tests {
         assert!(r.message.contains("wants its"), "{}", r.message);
         let r = PjLinkProbe::new(t(), "", 1, true).run(&ctx).await;
         assert!(r.message.contains("refused"), "{}", r.message);
+    }
+
+    /// Answers every question after `wait`.
+    async fn slow(wait: Duration) -> u16 {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let _ = s.write_all(b"PJLINK 0\r").await;
+                while let Ok(q) = line(&mut s, Duration::from_secs(9)).await {
+                    tokio::time::sleep(wait).await;
+                    let a = match &q[2..6] {
+                        "POWR" => "%1POWR=1\r".to_string(),
+                        w => format!("%1{w}=ERR3\r"),
+                    };
+                    if s.write_all(a.as_bytes()).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn a_slow_projector_is_judged_by_what_it_said_in_time() {
+        let port = slow(Duration::from_millis(400)).await;
+        let ctx = Ctx::simple(Duration::from_millis(500));
+        let start = Instant::now();
+        let r = PjLinkProbe::new(Target::new("127.0.0.1"), "", port, true)
+            .run(&ctx)
+            .await;
+        assert_eq!((r.outcome, r.message.as_str()), (Outcome::Ok, "on"));
+        // Well before the monitor gives up on the check (timeout + 2.2 s).
+        assert!(
+            start.elapsed() < Duration::from_millis(2200),
+            "{:?}",
+            start.elapsed()
+        );
     }
 }

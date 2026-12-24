@@ -63,6 +63,12 @@ impl History {
     pub fn series(&self, check: Id, m: Metric) -> Option<&Series> {
         self.series.get(&(check, m))
     }
+    /// This computer's clock was set back by `by` ms.
+    pub fn clock_set_back(&mut self, by: Ms) {
+        for (t, _) in self.series.values_mut().flat_map(|s| &mut s.points) {
+            *t = t.saturating_sub(by);
+        }
+    }
     /// Drop the series of checks that are gone.
     pub fn retain(&mut self, keep: impl Fn(Id) -> bool) {
         self.series.retain(|(c, _), _| keep(*c));

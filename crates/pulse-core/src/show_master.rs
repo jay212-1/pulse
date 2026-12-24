@@ -143,7 +143,9 @@ pub fn judge(h: &Health, new_underruns: u64) -> (Outcome, String) {
 /// The backup computer `b` next to the main computer `main`.
 pub fn compare(main: &Health, b: &Health, new_underruns: u64) -> (Outcome, String) {
     let (mut fail, mut warn) = faults(b, new_underruns);
-    if b.show_hash != main.show_hash {
+    if b.show_hash.is_empty() || main.show_hash.is_empty() {
+        warn.push("cannot compare the shows: Show Master tells no fingerprint".into());
+    } else if b.show_hash != main.show_hash {
         let t = if main.show.is_some() && b.show.is_some() && main.show != b.show {
             format!("has {} loaded, the main has {}", name(b), name(main))
         } else {
@@ -243,5 +245,15 @@ mod tests {
             )
         );
         assert!(compare(&main, &h("off"), 0).1.contains("not set up"));
+    }
+
+    #[test]
+    fn without_a_fingerprint_nothing_is_the_same_show() {
+        let (mut main, mut b) = (h("main"), h("backup"));
+        main.show_hash.clear();
+        b.show_hash.clear();
+        let (o, m) = compare(&main, &b, 0);
+        assert_eq!(o, Outcome::Degraded);
+        assert!(m.contains("cannot compare"), "{m}");
     }
 }

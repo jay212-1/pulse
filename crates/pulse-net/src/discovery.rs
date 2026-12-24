@@ -97,19 +97,23 @@ pub async fn sweep(
     sent: Arc<AtomicU64>,
 ) {
     let hosts = net.hosts();
+    let started = now_ms();
+    // The sweep shown is still this one, not one started in the meantime.
+    let ours = move |s: &Sweep| s.started == started && s.net == net;
     lock(&found).sweep = Some(Sweep {
         net,
         total: hosts.len(),
         done: 0,
         answered: Default::default(),
-        started: now_ms(),
+        started,
         finished: None,
         cancelled: false,
     });
     let mut tasks = Vec::new();
     let gap = Duration::from_secs_f64(1.0 / SWEEP_RATE);
     for (i, ip) in hosts.into_iter().enumerate() {
-        if lock(&found).sweep.as_ref().is_none_or(|s| s.cancelled) {
+        let going = |s: &&Sweep| ours(s) && !s.cancelled;
+        if lock(&found).sweep.as_ref().filter(going).is_none() {
             break;
         }
         let f = found.clone();
@@ -125,7 +129,7 @@ pub async fn sweep(
             )
             .await;
             let mut g = lock(&f);
-            if let Some(s) = g.sweep.as_mut() {
+            if let Some(s) = g.sweep.as_mut().filter(|s| ours(s)) {
                 s.done += 1;
                 if let Ok(Some(ms)) = r {
                     s.answered.insert(ip, ms);
@@ -137,7 +141,43 @@ pub async fn sweep(
     for t in tasks {
         let _ = t.await;
     }
-    if let Some(s) = lock(&found).sweep.as_mut() {
+    if let Some(s) = lock(&found).sweep.as_mut().filter(|s| ours(s)) {
         s.finished = Some(now_ms());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_stopped_sweep_does_not_count_into_the_next_one() {
+        let found: Arc<Mutex<Found>> = Arc::default();
+        // TEST-NET-1: nobody answers, every ping takes its second.
+        let net = |last| Net {
+            addr: Ipv4Addr::new(192, 0, 2, last),
+            prefix: 30,
+        };
+        let go = |n| {
+            tokio::spawn(sweep(
+                found.clone(),
+                n,
+                None,
+                Method::Tcp {
+                    reason: "test".into(),
+                },
+                Arc::default(),
+            ))
+        };
+        let first = go(net(1));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        first.abort();
+        let mut second = go(net(5));
+        let _ = tokio::time::timeout(Duration::from_millis(850), &mut second).await;
+        // The first one's pings have ended by now, the second one's have not.
+        let s = lock(&found).sweep.clone().unwrap();
+        assert_eq!((s.total, s.done), (2, 0));
+        second.await.unwrap();
+        assert_eq!(lock(&found).sweep.as_ref().unwrap().done, 2);
     }
 }
