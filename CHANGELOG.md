@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.0
+
+- A device that goes down reports again although its warning was acknowledged: what was acknowledged is the
+  warning, not everything after it.
+- Networks without a DHCP server (169.254.x.x, e.g. Dante devices on a switch of their own) are searched too:
+  Discovery, Art-Net, sACN, consoles, and in the choice of interfaces.
+- The ping sweep covers all networks of this computer in one go, or one of them.
+- Devices entered with a host name are checked at the address they had last when the name server does not
+  answer, instead of turning red.
+- Art-Net and sACN: a sender with less than a frame every two seconds gives a warning. It used to jump between
+  OK and a warning, because every frame looked like the start of a new sender.
+
 ## 1.8.0
 
 New look

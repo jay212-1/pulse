@@ -52,10 +52,18 @@ pub fn list() -> Vec<Nic> {
             }),
             if_addrs::IfAddr::V6(_) => None,
         })
-        .filter(|n| !n.ip.is_link_local() || n.loopback)
         .collect();
-    out.sort_by(|a, b| (a.loopback, &a.name).cmp(&(b.loopback, &b.name)));
+    sort(&mut out);
     out
+}
+
+/// Networks with addresses given out first, then those where every device chose its own
+/// (169.254.x.x, Dante without a DHCP server), loopback last.
+fn sort(nics: &mut [Nic]) {
+    nics.sort_by(|a, b| {
+        let key = |n: &Nic| (n.loopback, n.ip.is_link_local());
+        (key(a), &a.name).cmp(&(key(b), &b.name))
+    });
 }
 
 /// The interface called `name` if it is up with an address.
@@ -80,6 +88,27 @@ mod tests {
         let lo = nics.iter().find(|n| n.loopback).unwrap();
         assert_eq!(find(&nics, &lo.name).map(|n| n.ip), Some(lo.ip));
         assert!(find(&nics, "no-such-interface").is_none());
+    }
+
+    #[test]
+    fn networks_without_dhcp_come_after_the_others() {
+        let nic = |name: &str, ip: [u8; 4]| Nic {
+            name: name.into(),
+            ip: Ipv4Addr::from(ip),
+            prefix: 16,
+            broadcast: None,
+            up: true,
+            loopback: ip[0] == 127,
+        };
+        let mut n = vec![
+            nic("lo0", [127, 0, 0, 1]),
+            nic("en1", [169, 254, 7, 9]),
+            nic("en5", [10, 0, 0, 5]),
+        ];
+        sort(&mut n);
+        let names: Vec<_> = lan(&n).map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["en5", "en1"]);
+        assert_eq!(n[1].broadcast_addr(), Ipv4Addr::new(169, 254, 255, 255));
     }
 
     #[test]

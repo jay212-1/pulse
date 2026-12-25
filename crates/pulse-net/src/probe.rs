@@ -171,11 +171,15 @@ pub fn make(device: &Device, check: &Check) -> Box<dyn Probe> {
 /// An address or host name, resolved now and then (names may move).
 pub(crate) struct Target {
     host: String,
+    /// The address, and until when it is trusted.
     resolved: Option<(IpAddr, Instant)>,
 }
 
 /// How long a resolved name is trusted.
 const RESOLVE_TTL: Duration = Duration::from_secs(60);
+/// The name server does not answer: the address the name had last is used, and the server asked
+/// again after this long.
+const RESOLVE_AGAIN: Duration = Duration::from_secs(20);
 
 impl Target {
     pub(crate) fn new(host: &str) -> Self {
@@ -191,11 +195,29 @@ impl Target {
         if self.host.is_empty() {
             return Err("no address set".into());
         }
-        if let Some((ip, at)) = self.resolved {
-            if at.elapsed() < RESOLVE_TTL {
+        if let Some((ip, until)) = self.resolved {
+            if Instant::now() < until {
                 return Ok(ip);
             }
         }
+        match self.lookup(timeout).await {
+            Ok(ip) => {
+                self.resolved = Some((ip, Instant::now() + RESOLVE_TTL));
+                Ok(ip)
+            }
+            // The device is what is checked, not the name server.
+            Err(e) => match &mut self.resolved {
+                Some((ip, until)) => {
+                    tracing::debug!("{e}: still {ip}");
+                    *until = Instant::now() + RESOLVE_AGAIN;
+                    Ok(*ip)
+                }
+                None => Err(e),
+            },
+        }
+    }
+
+    async fn lookup(&self, timeout: Duration) -> Result<IpAddr, String> {
         let lookup = tokio::net::lookup_host((self.host.as_str(), 0));
         let addrs: Vec<SocketAddr> =
             match tokio::time::timeout(timeout.max(Duration::from_secs(2)), lookup).await {
@@ -204,14 +226,12 @@ impl Target {
                 Err(_) => return Err(format!("cannot resolve {} (timed out)", self.host)),
             };
         // IPv4 first: that is what show networks use.
-        let ip = addrs
+        addrs
             .iter()
             .map(|a| a.ip())
             .find(IpAddr::is_ipv4)
             .or_else(|| addrs.first().map(|a| a.ip()))
-            .ok_or_else(|| format!("cannot resolve {}", self.host))?;
-        self.resolved = Some((ip, Instant::now()));
-        Ok(ip)
+            .ok_or_else(|| format!("cannot resolve {}", self.host))
     }
 }
 
@@ -702,10 +722,16 @@ impl Probe for UniverseProbe {
                         ProbeResult::new(
                             Outcome::Degraded,
                             Depth::Data,
-                            format!(
-                                "only {fps:.0} frames per second (at least {:.0})",
-                                self.min_fps
-                            ),
+                            match fps < 0.95 {
+                                true => format!(
+                                    "less than one frame per second (at least {:.0})",
+                                    self.min_fps
+                                ),
+                                false => format!(
+                                    "only {fps:.0} frames per second (at least {:.0})",
+                                    self.min_fps
+                                ),
+                            },
                         )
                     } else {
                         ProbeResult::new(
@@ -947,5 +973,22 @@ impl Probe for InterfaceProbe {
             r.via = via.into();
             r
         })
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_name_that_cannot_be_looked_up_keeps_its_address() {
+        // Not a host name: refused without asking anybody.
+        let mut t = Target::new("not a name");
+        assert!(t.ip(Duration::from_millis(100)).await.is_err());
+        let ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 7));
+        t.resolved = Some((ip, Instant::now()));
+        assert_eq!(t.ip(Duration::from_millis(100)).await, Ok(ip));
+        // Not asked again at once.
+        assert!(t.resolved.is_some_and(|(_, until)| until > Instant::now()));
     }
 }

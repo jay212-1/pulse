@@ -140,6 +140,9 @@ impl CheckState {
 pub struct Ack {
     pub at: Ms,
     pub note: String,
+    /// What was acknowledged: something worse counts again.
+    #[serde(default)]
+    pub status: Status,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -360,6 +363,7 @@ impl Engine {
         st.ack = Some(Ack {
             at: now,
             note: note.to_string(),
+            status: st.status,
         });
         Some(Event::new(now, d, EventKind::Acked, note))
     }
@@ -432,6 +436,16 @@ impl Engine {
             }
             if status == Status::Ok && st.ack.take().is_some() {
                 out.push(Event::new(now, d, EventKind::AckCleared, "OK again"));
+            }
+            // A warning was acknowledged, not the device going down later.
+            if st
+                .ack
+                .as_ref()
+                .is_some_and(|a| status.rank() > a.status.rank())
+            {
+                st.ack = None;
+                let why = format!("it got worse: {}", status.label());
+                out.push(Event::new(now, d, EventKind::AckCleared, &why));
             }
         }
         out
@@ -1035,6 +1049,35 @@ mod tests {
         assert!(t.e.ack(&t.p, d, "", t.now).is_some());
         assert!(t.e.unack(&t.p, d, t.now).is_some());
         assert_eq!(t.e.overview(&t.p).light, Status::Down);
+    }
+
+    #[test]
+    fn a_device_going_down_counts_although_its_warning_was_acknowledged() {
+        let mut t = T::new();
+        let d = t.first();
+        if let Some(dev) = t.p.device_mut(d) {
+            dev.criticality = Criticality::Critical;
+        }
+        t.feed(d, 0, Outcome::Ok);
+        for _ in 0..3 {
+            t.feed(d, 0, Outcome::Degraded);
+        }
+        assert_eq!(t.status(d), Status::Warn);
+        assert!(t.e.ack(&t.p, d, "slow today", t.now).is_some());
+        assert_eq!(t.e.overview(&t.p).light, Status::Ok);
+        for _ in 0..3 {
+            t.feed(d, 0, Outcome::Fail);
+        }
+        assert_eq!(t.status(d), Status::Down);
+        assert_eq!(t.e.overview(&t.p).light, Status::Down);
+        assert!(t.log.iter().any(|e| e.kind == EventKind::AckCleared));
+        // Down is acknowledged now: a warning after it is the smaller problem.
+        assert!(t.e.ack(&t.p, d, "", t.now).is_some());
+        for _ in 0..3 {
+            t.feed(d, 0, Outcome::Degraded);
+        }
+        assert!(t.e.device(d).is_some_and(|s| s.ack.is_some()));
+        assert_eq!(t.e.overview(&t.p).light, Status::Ok);
     }
 
     #[test]

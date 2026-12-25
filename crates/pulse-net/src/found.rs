@@ -51,10 +51,10 @@ pub struct ConsoleAnswer {
     pub at: Ms,
 }
 
-/// A ping sweep of one net.
+/// A ping sweep of one or more nets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sweep {
-    pub net: Net,
+    pub nets: Vec<Net>,
     pub total: usize,
     pub done: usize,
     pub answered: BTreeMap<Ipv4Addr, f64>,
@@ -177,15 +177,17 @@ impl Found {
     }
 
     pub fn report(&self, p: &Profile) -> Report {
-        let swept = self
+        let swept: Vec<Net> = self
             .sweep
-            .as_ref()
+            .iter()
             .filter(|s| s.finished.is_some() && !s.cancelled)
-            .map(|s| Net {
-                addr: s.net.addr,
-                prefix: s.net.prefix.clamp(24, 30),
-            });
-        discovery::report(p, &self.sightings(), swept)
+            .flat_map(|s| &s.nets)
+            .map(|n| Net {
+                addr: n.addr,
+                prefix: n.prefix.clamp(24, 30),
+            })
+            .collect();
+        discovery::report(p, &self.sightings(), &swept)
     }
 
     /// This computer's clock was set back by `by` ms: without this, what

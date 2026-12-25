@@ -355,13 +355,11 @@ fn a_tiny_sweep_finds_this_computer() {
         },
     )
     .unwrap();
-    m.sweep(
-        Net {
-            addr: Ipv4Addr::LOCALHOST,
-            prefix: 30,
-        },
-        None,
-    );
+    let net = |last| Net {
+        addr: Ipv4Addr::new(127, 0, 0, last),
+        prefix: 30,
+    };
+    m.sweep(vec![(net(1), None), (net(5), None)]);
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end
         && !m.found(|f| f.sweep.as_ref().is_some_and(|s| s.finished.is_some()))
@@ -370,8 +368,8 @@ fn a_tiny_sweep_finds_this_computer() {
     }
     m.found(|f| {
         let s = f.sweep.as_ref().unwrap();
-        assert_eq!(s.total, 2);
-        assert_eq!(s.done, 2);
+        assert_eq!(s.total, 4);
+        assert_eq!(s.done, 4);
         assert!(s.answered.contains_key(&Ipv4Addr::LOCALHOST), "{s:?}");
     });
 }

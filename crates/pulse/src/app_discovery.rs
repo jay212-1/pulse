@@ -147,17 +147,18 @@ impl App {
 
     fn sweep_box(&mut self, ui: &mut egui::Ui, v: &View) {
         let lan: Vec<&Nic> = v.nics.iter().filter(|n| n.up && !n.loopback).collect();
-        if self.discovery.sweep_nic.is_empty()
-            || !lan.iter().any(|n| n.name == self.discovery.sweep_nic)
-        {
-            if let Some(n) = lan.first() {
-                self.discovery.sweep_nic = n.name.clone();
-            }
+        // Nothing chosen (or it is gone): all of them.
+        if !lan.iter().any(|n| n.label() == self.discovery.sweep_nic) {
+            self.discovery.sweep_nic.clear();
         }
-        let nic = lan
+        let all = "All networks".to_string();
+        let nics: Vec<&Nic> = lan
             .iter()
-            .find(|n| n.name == self.discovery.sweep_nic)
-            .copied();
+            .filter(|n| {
+                self.discovery.sweep_nic.is_empty() || n.label() == self.discovery.sweep_nic
+            })
+            .copied()
+            .collect();
         ui_kit::card()
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
@@ -167,15 +168,22 @@ impl App {
                     look::group(ui, "Ping sweep");
                     ui_kit::line(
                         ui,
-                        ui_kit::meta("Finds devices that announce nothing: pings every address of one subnet once, 20 per second."),
+                        ui_kit::meta("Finds devices that announce nothing: pings every address once, 20 per second."),
                     );
                 });
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("sweep_nic")
-                        .selected_text(nic.map(|n| n.label()).unwrap_or_else(|| "no network".into()))
+                        .selected_text(match nics.as_slice() {
+                            [] => "no network".into(),
+                            [n] => n.label(),
+                            _ => all.clone(),
+                        })
                         .show_ui(ui, |ui| {
+                            if lan.len() > 1 {
+                                ui.selectable_value(&mut self.discovery.sweep_nic, String::new(), all);
+                            }
                             for n in &lan {
-                                ui.selectable_value(&mut self.discovery.sweep_nic, n.name.clone(), n.label());
+                                ui.selectable_value(&mut self.discovery.sweep_nic, n.label(), n.label());
                             }
                         });
                     if running {
@@ -188,7 +196,7 @@ impl App {
                             }
                         }
                     } else if ui
-                        .add_enabled(nic.is_some(), button(Icon::Network, "Scan subnet…").small())
+                        .add_enabled(!nics.is_empty(), button(Icon::Network, "Scan…").small())
                         .clicked()
                     {
                         self.discovery.confirm_sweep = true;
@@ -199,7 +207,7 @@ impl App {
                             ui,
                             RichText::new(format!(
                                 "{}: {} answered{}",
-                                s.net.label(),
+                                s.nets.iter().map(|n| n.label()).collect::<Vec<_>>().join(", "),
                                 s.answered.len(),
                                 if s.cancelled { ", stopped" } else { "" }
                             ))
@@ -207,9 +215,13 @@ impl App {
                         );
                     }
                 });
-                if let (true, Some(n)) = (self.discovery.confirm_sweep && !running, nic) {
-                    let net = n.net();
-                    let hosts = net.hosts().len();
+                if self.discovery.confirm_sweep && !running && !nics.is_empty() {
+                    let hosts: usize = nics.iter().map(|n| n.net().hosts().len()).sum();
+                    let nets: Vec<String> = nics
+                        .iter()
+                        .map(|n| format!("{} ({})", n.net().label(), n.name))
+                        .collect();
+                    let own = nics.iter().any(|n| n.ip.is_link_local());
                     ui.add_space(4.0);
                     egui::Frame::new()
                         .fill(c::dim(theme::WARN))
@@ -218,18 +230,22 @@ impl App {
                         .inner_margin(egui::Margin::symmetric(10, 6))
                         .show(ui, |ui| {
                             ui.label(format!(
-                                "Ping {hosts} addresses of {} from {}? It takes about {:.0} s. Only scan networks you are allowed to.",
-                                net.label(),
-                                n.name,
+                                "Ping {hosts} addresses of {}? It takes about {:.0} s. Only scan networks you are allowed to.",
+                                nets.join(", "),
                                 hosts as f64 / pulse_net::discovery::SWEEP_RATE
                             ));
+                            if own {
+                                ui.label(ui_kit::meta(
+                                    "Networks without DHCP (169.254.x.x) have 65,000 addresses: only those near this computer's are pinged. Dante, NDI and consoles are found there without a sweep.",
+                                ));
+                            }
                             ui.horizontal(|ui| {
                                 if ui
                                     .add(button(Icon::Play, "Start sweep").primary().small())
                                     .clicked()
                                 {
                                     if let Some(m) = &self.monitor {
-                                        m.sweep(net, Some(n.ip));
+                                        m.sweep(nics.iter().map(|n| (n.net(), Some(n.ip))).collect());
                                     }
                                     self.discovery.confirm_sweep = false;
                                 }

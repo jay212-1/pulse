@@ -342,7 +342,7 @@ fn discovery_lists_new_known_and_missing_devices_and_adds_with_one_click() {
     h.get_by_label("Monitor X32");
     h.get_by_label("New (1)");
     h.get_by_label("In the inventory (1)");
-    h.get_by_label("Scan subnet…");
+    h.get_by_label("Scan…");
     shot(&mut h, "discovery");
     h.get_by_label("Add").click();
     settle(&mut h);

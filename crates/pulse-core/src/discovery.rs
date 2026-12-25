@@ -163,9 +163,9 @@ fn suggest(via: &[Via]) -> Preset {
 }
 
 /// Group the sightings by address and hold them against the inventory.
-/// `swept`: the net a finished ping sweep covered (devices there that did
+/// `swept`: the nets a finished ping sweep covered (devices there that did
 /// not answer count as missing).
-pub fn report(p: &Profile, sightings: &[Sighting], swept: Option<Net>) -> Report {
+pub fn report(p: &Profile, sightings: &[Sighting], swept: &[Net]) -> Report {
     let mut by: BTreeMap<Ipv4Addr, Candidate> = BTreeMap::new();
     for s in sightings {
         let c = by.entry(s.address).or_insert_with(|| Candidate {
@@ -242,12 +242,8 @@ pub fn report(p: &Profile, sightings: &[Sighting], swept: Option<Net>) -> Report
                 _ => None,
             })
             .collect();
-        let in_sweep = swept.is_some_and(|n| {
-            d.address
-                .trim()
-                .parse::<Ipv4Addr>()
-                .is_ok_and(|ip| n.contains(ip))
-        });
+        let ip = d.address.trim().parse::<Ipv4Addr>();
+        let in_sweep = ip.is_ok_and(|ip| swept.iter().any(|n| n.contains(ip)));
         if expected.is_empty() && !in_sweep {
             continue;
         }
@@ -347,7 +343,7 @@ mod tests {
                 },
             ),
         ];
-        let r = report(&p, &seen, None);
+        let r = report(&p, &seen, &[]);
         assert_eq!(r.known.len(), 1);
         assert_eq!(r.known[0].device, Some(known));
         assert_eq!(r.new.len(), 2);
@@ -365,7 +361,7 @@ mod tests {
             addr: Ipv4Addr::new(10, 0, 0, 7),
             prefix: 24,
         };
-        let r = report(&p, &seen, Some(net));
+        let r = report(&p, &seen, &[net]);
         assert_eq!(r.missing.len(), 2);
         assert_eq!(r.missing[1].expected, "ping sweep");
 
@@ -379,7 +375,7 @@ mod tests {
                 source: "CAM1 (Camera 1)".into()
             }
         );
-        assert_eq!(report(&p, &seen, None).new.len(), 1);
+        assert_eq!(report(&p, &seen, &[]).new.len(), 1);
     }
 
     #[test]
@@ -396,7 +392,7 @@ mod tests {
         );
         a.host = "backup-mac.local.".into();
         let b = s([10, 0, 0, 77], "", Via::Sweep);
-        let r = report(&p, &[a, b], None);
+        let r = report(&p, &[a, b], &[]);
         assert_eq!(r.known.len(), 1);
         assert_eq!(r.new[0].name, "Device at 10.0.0.77");
     }

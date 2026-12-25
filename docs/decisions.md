@@ -72,3 +72,6 @@
 - 2026-12-24: Wird die Uhr des Rechners zurückgestellt, rückt Pulse seine eigenen Zeitmarken mit (Statusmaschine, Graphen, Frames), statt bis zur alten Uhrzeit stehen zu bleiben.
 - 2026-12-24: Meldet ein Switch einen Neustart, bleibt die Prüfung 60 Sekunden gelb; vorher war der Hinweis nur eine Abfrage lang zu sehen. Der Überlauf der SNMP-Uhr nach 497 Tagen zählt nicht als Neustart.
 - 2026-12-24: Die Statusseite zeigt ohne Verbindung eine graue Ampel statt der letzten Farbe; ein altes Grün darf niemand für den Stand halten.
+- 2026-12-25: Eine Quittierung gilt für den Status, der quittiert wurde. Wird er schlechter (Warnung → Ausfall), endet sie; nach einem quittierten Ausfall zählt eine Warnung nicht neu.
+- 2026-12-25: 169.254er-Netze zählen wie andere (Discovery, Art-Net, sACN, Pulte), stehen aber hinten, damit die Statusseite zuerst die normale Adresse nennt. Der Sweep pingt dort nur das /24 um die eigene Adresse; alle 65 000 Adressen würden das Netz unnötig belasten.
+- 2026-12-25: Fällt die Namensauflösung aus, gilt die letzte bekannte Adresse (seit dem Start von Pulse), nachgefragt wird alle 20 Sekunden.

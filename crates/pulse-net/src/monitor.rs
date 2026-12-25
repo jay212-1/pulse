@@ -139,7 +139,7 @@ enum Cmd {
     Mode(Mode),
     Discovery(bool),
     Scan,
-    Sweep(Net, Option<Ipv4Addr>),
+    Sweep(Vec<(Net, Option<Ipv4Addr>)>),
     CancelSweep,
     Record(Option<crate::recorder::Target>),
     Stop,
@@ -255,9 +255,10 @@ impl Monitor {
     pub fn scan(&self) {
         let _ = self.tx.send(Cmd::Scan);
     }
-    /// Ping every address of `net` once (gently); only after the user confirmed it.
-    pub fn sweep(&self, net: Net, source: Option<Ipv4Addr>) {
-        let _ = self.tx.send(Cmd::Sweep(net, source));
+    /// Ping every address of `nets` once (gently), each net from this computer's address in it;
+    /// only after the user confirmed it.
+    pub fn sweep(&self, nets: Vec<(Net, Option<Ipv4Addr>)>) {
+        let _ = self.tx.send(Cmd::Sweep(nets));
     }
     pub fn cancel_sweep(&self) {
         let _ = self.tx.send(Cmd::CancelSweep);
@@ -646,14 +647,13 @@ async fn run(
                         ls.scan(&found, &opts);
                         last_scan = Some(Instant::now());
                     }
-                    Cmd::Sweep(net, source) => {
+                    Cmd::Sweep(nets) => {
                         if let Some(h) = ls.sweep.take() {
                             h.abort();
                         }
                         ls.sweep = Some(tokio::spawn(crate::discovery::sweep(
                             found.clone(),
-                            net,
-                            source,
+                            nets,
                             s.method.clone(),
                             ls.sent.clone(),
                         )));

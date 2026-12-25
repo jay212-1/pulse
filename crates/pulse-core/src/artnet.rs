@@ -201,6 +201,8 @@ pub fn universe_label(u: u16) -> String {
 pub const FPS_WINDOW_MS: Ms = 2000;
 /// A sender is "current" this long after its last frame.
 pub const SOURCE_TTL_MS: Ms = 3000;
+/// Frames this far apart are a slow sender, not one that starts anew.
+const SLOW_MS: Ms = 15_000;
 
 /// Frames of one universe.
 #[derive(Clone, Debug, Default)]
@@ -208,6 +210,8 @@ pub struct Universe {
     frames: VecDeque<Ms>,
     /// The first frame (after a gap of more than the window).
     first: Option<Ms>,
+    /// The frame before that gap, if it was a short one: the sender is slow, not new.
+    slow: bool,
     pub last: Option<Ms>,
     pub channels: u16,
     /// Sender -> last frame from it.
@@ -218,6 +222,9 @@ impl Universe {
     pub fn record(&mut self, from: Ipv4Addr, channels: u16, now: Ms) {
         if self.last.is_none_or(|t| t + FPS_WINDOW_MS < now) {
             self.first = Some(now);
+            self.slow = self.last.is_some_and(|t| t + SLOW_MS >= now);
+        } else if self.first.is_some_and(|f| f + FPS_WINDOW_MS < now) {
+            self.slow = false;
         }
         self.frames.push_back(now);
         while self
@@ -255,7 +262,7 @@ impl Universe {
     }
     /// Frames arrive for less than a second: too early to judge the rate.
     pub fn measuring(&self, now: Ms) -> bool {
-        self.first.is_some_and(|f| now.saturating_sub(f) < 1000)
+        !self.slow && self.first.is_some_and(|f| now.saturating_sub(f) < 1000)
     }
     /// Who sent in the last three seconds.
     pub fn senders(&self, now: Ms) -> Vec<Ipv4Addr> {
@@ -317,6 +324,31 @@ impl Seen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Less than a frame every two seconds: every frame looked like the start of a new sender.
+    #[test]
+    fn a_very_slow_sender_is_not_measuring_for_ever() {
+        let ip = Ipv4Addr::new(10, 0, 0, 1);
+        let mut u = Universe::default();
+        u.record(ip, 512, 100_000);
+        assert!(u.measuring(100_500), "really new");
+        for i in 1..5 {
+            let t = 100_000 + i * 2500;
+            u.record(ip, 512, t);
+            assert!(!u.measuring(t + 100));
+            assert!(u.fps(t + 2400) < 0.5 + 1e-9, "{}", u.fps(t + 2400));
+        }
+        // Off for a while, then at full rate: new again.
+        u.record(ip, 512, 200_000);
+        assert!(u.measuring(200_100));
+        // From slow to full rate: fine as soon as the window is full.
+        let mut u = Universe::default();
+        u.record(ip, 512, 0);
+        for i in 0..120 {
+            u.record(ip, 512, 3000 + i * 25);
+        }
+        assert!(u.fps(6000) > 30.0);
+    }
 
     #[test]
     fn frame_rate_right_from_the_start() {

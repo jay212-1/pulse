@@ -52,7 +52,8 @@ noch fehlt.
 ### Geräte finden lassen
 
 `Discovery` sucht im Netz nach Pulten (X32, X Air, Wing), Art-Net-Nodes, Dante- und NDI-Geräten.
-Der Ping-Sweep über das ganze Subnetz startet erst, wenn du `Start sweep` klickst. Gefundene Geräte
+Auch Netze ohne DHCP (169.254.x.x) werden abgesucht. Der Ping-Sweep über alle Netze dieses Rechners (oder
+eins davon) startet erst, wenn du `Start sweep` klickst. Gefundene Geräte
 übernimmst du mit einem Klick ins Inventar.
 
 ## 3. Die Presets
@@ -230,7 +231,8 @@ Ring mit Strich (unbekannt).
 - `Event log`: alles, was passiert ist, mit Uhrzeit (und Datum, wenn es nicht heute war); als CSV exportierbar.
 
 **Quittieren:** In den Details eines Geräts `Acknowledge`. Ein quittiertes Problem zählt nicht mehr
-für die Ampel, bis das Gerät wieder in Ordnung war. So bleibt die Ampel aussagekräftig, wenn ein
+für die Ampel, bis das Gerät wieder in Ordnung war. Wird es schlimmer (aus einer Warnung ein Ausfall),
+meldet es sich wieder. So bleibt die Ampel aussagekräftig, wenn ein
 bekanntes Problem nicht behoben werden kann.
 
 ## 6. Während der Show: Show

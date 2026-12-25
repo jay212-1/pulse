@@ -87,21 +87,25 @@ pub async fn scan_consoles(
     lock(&found).last_scan = Some(now_ms());
 }
 
-/// Ping every address of `net` once, `SWEEP_RATE` per second; progress and
+/// Ping every address of `nets` (each from its own address) once, `SWEEP_RATE` per second; progress and
 /// answers go to [`Found::sweep`]. Stops when the sweep is cancelled.
 pub async fn sweep(
     found: Arc<Mutex<Found>>,
-    net: Net,
-    source: Option<Ipv4Addr>,
+    nets: Vec<(Net, Option<Ipv4Addr>)>,
     method: Method,
     sent: Arc<AtomicU64>,
 ) {
-    let hosts = net.hosts();
+    let hosts: Vec<(Ipv4Addr, Option<Ipv4Addr>)> = nets
+        .iter()
+        .flat_map(|(n, source)| n.hosts().into_iter().map(|ip| (ip, *source)))
+        .collect();
+    let nets: Vec<Net> = nets.into_iter().map(|(n, _)| n).collect();
     let started = now_ms();
     // The sweep shown is still this one, not one started in the meantime.
-    let ours = move |s: &Sweep| s.started == started && s.net == net;
+    let same = nets.clone();
+    let ours = Arc::new(move |s: &Sweep| s.started == started && s.nets == same);
     lock(&found).sweep = Some(Sweep {
-        net,
+        nets,
         total: hosts.len(),
         done: 0,
         answered: Default::default(),
@@ -111,12 +115,12 @@ pub async fn sweep(
     });
     let mut tasks = Vec::new();
     let gap = Duration::from_secs_f64(1.0 / SWEEP_RATE);
-    for (i, ip) in hosts.into_iter().enumerate() {
+    for (i, (ip, source)) in hosts.into_iter().enumerate() {
         let going = |s: &&Sweep| ours(s) && !s.cancelled;
         if lock(&found).sweep.as_ref().filter(going).is_none() {
             break;
         }
-        let f = found.clone();
+        let (f, ours) = (found.clone(), ours.clone());
         let m = method.clone();
         sent.fetch_add(1, Ordering::Relaxed);
         tasks.push(tokio::spawn(async move {
@@ -161,8 +165,7 @@ mod tests {
         let go = |n| {
             tokio::spawn(sweep(
                 found.clone(),
-                n,
-                None,
+                vec![(n, None)],
                 Method::Tcp {
                     reason: "test".into(),
                 },
