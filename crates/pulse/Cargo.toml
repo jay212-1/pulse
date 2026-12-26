@@ -25,6 +25,10 @@ serde_json.workspace = true
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["objc2-core-services", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSObject"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Draws the window frame where the desktop leaves it to the program (Ubuntu's GNOME under Wayland).
+winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
+
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["eframe", "wgpu"] }
 tempfile = "3"

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1
+
+- **Linux:** the program and the agent run on Ubuntu 22.04 and newer (and other distributions from glibc 2.31 on), not only on the newest
+  ones like Arch.
+- On desktops that leave the window frame to the program (Ubuntu's GNOME under Wayland) the window has a proper
+  title bar with its name and the usual buttons.
+
 ## 1.9.0
 
 - A device that goes down reports again although its warning was acknowledged: what was acknowledged is the

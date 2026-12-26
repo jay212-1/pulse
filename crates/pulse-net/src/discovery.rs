@@ -157,7 +157,7 @@ mod tests {
     #[tokio::test]
     async fn a_stopped_sweep_does_not_count_into_the_next_one() {
         let found: Arc<Mutex<Found>> = Arc::default();
-        // TEST-NET-1: nobody answers, every ping takes its second.
+        // TEST-NET-1: nobody answers, a ping usually takes its whole second.
         let net = |last| Net {
             addr: Ipv4Addr::new(192, 0, 2, last),
             prefix: 30,
@@ -175,12 +175,10 @@ mod tests {
         let first = go(net(1));
         tokio::time::sleep(Duration::from_millis(400)).await;
         first.abort();
-        let mut second = go(net(5));
-        let _ = tokio::time::timeout(Duration::from_millis(850), &mut second).await;
-        // The first one's pings have ended by now, the second one's have not.
+        // The first one's pings end while the second sweep runs; it must count only its own two. (Some networks
+        // refuse these addresses at once, so nothing here depends on how long a ping takes.)
+        go(net(5)).await.unwrap();
         let s = lock(&found).sweep.clone().unwrap();
-        assert_eq!((s.total, s.done), (2, 0));
-        second.await.unwrap();
-        assert_eq!(lock(&found).sweep.as_ref().unwrap().done, 2);
+        assert_eq!((s.total, s.done), (2, 2));
     }
 }

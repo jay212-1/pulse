@@ -75,3 +75,4 @@
 - 2026-12-25: Eine Quittierung gilt für den Status, der quittiert wurde. Wird er schlechter (Warnung → Ausfall), endet sie; nach einem quittierten Ausfall zählt eine Warnung nicht neu.
 - 2026-12-25: 169.254er-Netze zählen wie andere (Discovery, Art-Net, sACN, Pulte), stehen aber hinten, damit die Statusseite zuerst die normale Adresse nennt. Der Sweep pingt dort nur das /24 um die eigene Adresse; alle 65 000 Adressen würden das Netz unnötig belasten.
 - 2026-12-25: Fällt die Namensauflösung aus, gilt die letzte bekannte Adresse (seit dem Start von Pulse), nachgefragt wird alle 20 Sekunden.
+- 2026-12-26: Das Linux-Programm wird mit cargo-zigbuild gegen glibc 2.31 gebaut (wie der Launcher), damit es auf Ubuntu ab 22.04 läuft; ein normaler Bau auf Arch verlangt die neueste glibc. Den Fensterrahmen unter GNOME/Wayland zeichnet winit selbst (`wayland-csd-adwaita`, nur unter Linux), dort gibt es keinen vom System.
