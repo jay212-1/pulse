@@ -167,11 +167,15 @@ impl App {
                             EventKind::Status { to, .. } => {
                                 theme::status_symbol(ui.painter(), r, to)
                             }
-                            _ => {
+                            kind => {
                                 crate::ui_buttons::paint(
                                     ui.painter(),
                                     r.shrink(1.0),
-                                    Icon::Flag,
+                                    if kind == EventKind::Action {
+                                        Icon::Power
+                                    } else {
+                                        Icon::Flag
+                                    },
                                     theme::ACCENT,
                                 );
                             }

@@ -64,12 +64,14 @@ impl App {
         let Some(m) = &self.monitor else {
             return Vec::new();
         };
+        let now = now_ms();
         m.with(|s| {
             s.profile
                 .devices
                 .iter()
                 .map(|d| {
                     let st = s.engine.device(d.id);
+                    let doing = s.actions.get(&d.id).filter(|a| a.running());
                     let metric = st.and_then(|st| {
                         d.checks
                             .iter()
@@ -89,7 +91,11 @@ impl App {
                         criticality: d.criticality,
                         enabled: d.enabled,
                         status: st.map(|x| x.status).unwrap_or_default(),
-                        cause: st.map(|x| x.cause.clone()).unwrap_or_default(),
+                        // "waking…" instead of "not reachable".
+                        cause: match doing {
+                            Some(a) => a.line(now),
+                            None => st.map(|x| x.cause.clone()).unwrap_or_default(),
+                        },
                         since: st.map(|x| x.since).unwrap_or(0),
                         last_seen: st.and_then(|x| x.last_seen),
                         acked: st.is_some_and(|x| x.ack.is_some()),
@@ -184,6 +190,7 @@ impl App {
                                     .size(crate::ui_kit::ts::META)
                                     .color(theme::status_color(*light)),
                             );
+                            self.area_actions(ui, area);
                         });
                         ui.add_space(4.0);
                         if let Some(id) = self.tile_grid(ui, &group, now) {
@@ -313,7 +320,9 @@ impl App {
 
     fn tile_filter(&mut self, ui: &mut egui::Ui) {
         // Beside an open detail panel in a small window: symbols only.
-        let small = ui.available_width() < 600.0;
+        let group = self.group(|_| true);
+        let wake = !group.wakeable.is_empty();
+        let small = ui.available_width() < if wake { 740.0 } else { 600.0 };
         let named = |icon, name: &str| {
             if small {
                 icon_only(icon, name)
@@ -354,6 +363,7 @@ impl App {
                         m.check_now(None);
                     }
                 }
+                self.wake_all_button(ui, &group, small);
                 if let Some(a) = self.tiles.area.clone() {
                     if ui
                         .add(named(Icon::Close, &a).quiet().small())

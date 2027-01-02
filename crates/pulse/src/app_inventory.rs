@@ -12,6 +12,7 @@ use pulse_core::model::{
     Check, CheckKind, ConsoleModel, Criticality, Device, DeviceKind, Id, Profile, AREAS,
 };
 use pulse_core::timecode::Source;
+use pulse_core::wol::Mac;
 use pulse_core::Preset;
 use pulse_core::Status;
 use pulse_net::Nic;
@@ -381,12 +382,23 @@ impl App {
                     let mut d = d.clone();
                     let nics = self.nics();
                     device_form(ui, &mut d, profile, &nics);
+                    let state = self
+                        .monitor
+                        .as_ref()
+                        .and_then(|m| m.with(|s| s.engine.device(*id).cloned()));
+                    let found = state.and_then(|st| self.suggested_mac(ui.ctx(), &d, &st));
                     if profile.device(*id) != Some(&d) {
                         self.edit(|p| {
                             if let Some(x) = p.device_mut(d.id) {
                                 *x = d;
                             }
                         });
+                    }
+                    if let (Some(found), Some(d)) =
+                        (found, self.profile().and_then(|p| p.device(*id)).cloned())
+                    {
+                        ui.add_space(6.0);
+                        self.mac_suggestion(ui, &d, found);
                     }
                     ui.add_space(10.0);
                     self.check_list(ui, *id, profile);
@@ -451,6 +463,7 @@ impl App {
                 .color(col::TEXT_STRONG),
         );
         ui.label(RichText::new("Changes apply to all of them.").color(theme::MUTED));
+        self.selected_actions(ui, sel);
         ui.add_space(10.0);
         let apply = |app: &mut App, f: &dyn Fn(&mut Device)| {
             app.edit(|p| {
@@ -629,8 +642,20 @@ fn device_form(ui: &mut egui::Ui, d: &mut Device, profile: &Profile, nics: &[Nic
             )
             .labelled_by(l.id);
             ui.end_row();
-            ui.label(RichText::new("MAC").color(theme::MUTED));
-            ui.add(egui::TextEdit::singleline(&mut d.mac).hint_text("optional").desired_width(220.0));
+            let l = ui.label(RichText::new("MAC").color(theme::MUTED));
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut d.mac)
+                        .hint_text("optional, to wake it")
+                        .desired_width(220.0)
+                        .font(egui::TextStyle::Monospace),
+                )
+                .labelled_by(l.id)
+                .on_hover_text("With its MAC address Pulse can wake a computer over the network (Wake-on-LAN)");
+                if !d.mac.trim().is_empty() && Mac::parse(&d.mac).is_none() {
+                    ui.label(ui_kit::meta("No MAC address, like 00:1B:21:0A:BC:05").color(theme::WARN));
+                }
+            });
             ui.end_row();
             ui.label(RichText::new("Interface").color(theme::MUTED));
             interface_choice(ui, ("iface", d.id), &mut d.interface, nics, "The system's choice")

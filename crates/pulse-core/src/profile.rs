@@ -146,6 +146,7 @@ mod tests {
         };
         let d = p.add_device(DeviceKind::Console, "FOH desk", "10.0.0.1");
         p.add_check(d, CheckKind::Tcp { port: 10023 });
+        p.devices[0].mac = "00:1B:21:0A:BC:05".into();
         save(&p, &path).unwrap_or_else(|e| unreachable!("{e}"));
         let back = load(&path).unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(back, p);
@@ -169,6 +170,7 @@ mod tests {
         assert_eq!(p.schema_version, SCHEMA_VERSION);
         let d = &p.devices[0];
         assert!(d.enabled);
+        assert_eq!(d.mac, "");
         assert_eq!(d.hysteresis.fail_after, 3);
         // The duplicate id was repaired, next_id is above everything.
         assert_ne!(d.checks[0].id, d.id);

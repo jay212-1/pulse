@@ -26,6 +26,7 @@ pub struct DeviceRow {
     pub area: String,
     pub kind: String,
     pub address: String,
+    pub mac: String,
     pub criticality: Criticality,
     pub status: Status,
     pub cause: String,
@@ -100,6 +101,7 @@ impl PreShowReport {
                     area: d.area.clone(),
                     kind: d.kind.label().into(),
                     address: d.address.clone(),
+                    mac: d.mac.trim().to_string(),
                     criticality: d.criticality,
                     status: st.map(|s| s.status).unwrap_or_default(),
                     cause: st.map(|s| s.cause.clone()).unwrap_or_default(),
@@ -148,7 +150,7 @@ impl PreShowReport {
     /// One line per check (devices without checks get one line too).
     pub fn csv(&self) -> String {
         let mut out = String::from(
-            "Device,Area,Kind,Address,Criticality,Device status,Cause,Acknowledged,Check,Check status,Checks,Message,Values,Via\n",
+            "Device,Area,Kind,Address,Criticality,Device status,Cause,Acknowledged,Check,Check status,Checks,Message,Values,Via,MAC\n",
         );
         for d in &self.devices {
             let head = [
@@ -167,7 +169,7 @@ impl PreShowReport {
             .map(csv_field)
             .join(",");
             if d.checks.is_empty() {
-                out.push_str(&format!("{head},,,,,,\n"));
+                out.push_str(&format!("{head},,,,,,,{}\n", csv_field(&d.mac)));
             }
             for c in &d.checks {
                 let tail = [
@@ -177,6 +179,7 @@ impl PreShowReport {
                     &c.message,
                     &c.values,
                     &c.via,
+                    &d.mac,
                 ]
                 .map(csv_field)
                 .join(",");
@@ -223,7 +226,7 @@ impl PreShowReport {
                 None => String::new(),
             };
             rows.push_str(&format!(
-                "<tr><td class=\"st {}\">{} {}</td><td><b>{}</b><div class=\"m\">{} · {}</div></td><td>{}</td><td class=\"mono\">{}</td><td>{}</td><td>{}{}{}</td></tr>\n",
+                "<tr><td class=\"st {}\">{} {}</td><td><b>{}</b><div class=\"m\">{} · {}</div></td><td>{}</td><td class=\"mono\">{}{}</td><td>{}</td><td>{}{}{}</td></tr>\n",
                 class(d.status),
                 symbol(d.status),
                 d.status.label(),
@@ -232,6 +235,7 @@ impl PreShowReport {
                 esc(d.criticality.label()),
                 esc(&d.area),
                 esc(&d.address),
+                if d.mac.is_empty() { String::new() } else { format!("<div class=\"m\">{}</div>", esc(&d.mac)) },
                 esc(d.criticality.label()),
                 if d.cause.is_empty() { String::new() } else { format!("<div>{}</div>", esc(&d.cause)) },
                 checks.join(""),
@@ -347,6 +351,9 @@ mod tests {
         };
         let ok = p.add_device(DeviceKind::Console, "FOH desk", "10.0.0.1");
         let bad = p.add_device(DeviceKind::Other, "IEM \"rack\"", "10.0.0.20");
+        if let Some(d) = p.device_mut(bad) {
+            d.mac = "00:1B:21:0A:BC:05".into();
+        }
         p.add_check(ok, CheckKind::Tcp { port: 10023 });
         let mut e = Engine::new(&p, 0);
         let d = p.device(ok).cloned().unwrap_or_default();
@@ -393,5 +400,8 @@ mod tests {
             lines[1]
         );
         assert!(csv.contains("TCP 10023,Unknown,,not run"));
+        assert!(lines[0].ends_with(",Via,MAC"));
+        assert!(lines[1].ends_with(",00:1B:21:0A:BC:05"), "{}", lines[1]);
+        assert!(html.contains("<div class=\"m\">00:1B:21:0A:BC:05</div>"));
     }
 }

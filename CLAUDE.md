@@ -50,7 +50,7 @@ Showtime Suite installs, updates and starts the others; its catalog is `showtime
   (ArtPoll/ArtPollReply/ArtDmx, frames per universe), `osc.rs` (minimal OSC codec),
   `presets.rs` (device presets), `discovery.rs` (sightings -> new / known / missing devices),
   `report.rs` (pre-show report, HTML and CSV), `hints.rs` (plain-language diagnosis hints).
-- `crates/pulse-net` – the network side, read-only: `icmp.rs` (ping without admin rights:
+- `crates/pulse-net` – the network side (probes only ask): `icmp.rs` (ping without admin rights:
   ICMP datagram sockets on macOS/Linux, `icmp_windows.rs` with `IcmpSendEcho` – `unsafe`, like
   `pulse/open_files_macos.rs` –, TCP fallback), `probe.rs` (the `Probe` trait and the probes), `monitor.rs`
   (scheduler on its own tokio runtime: spread-out intervals, packet limit, hard timeout per run,
@@ -107,8 +107,12 @@ cargo run --release -p pulse-agent -- --port 7471   # the agent
 ```
 
 - Pulse never writes to devices: probes only ask (ping, TCP connect and close, protocol queries).
-  The one exception: NDI Screen (`jay212-1/ndi-screen`, TCP 7472) gets `POST /set` when the user
-  chooses something in its detail card (`app_player.rs`), never from a probe.
+  The exceptions, each only on a click and never from a probe, a timer, the status page or the agent:
+  - Waking computers (Wake-on-LAN): `App::act` (`app_control.rs`, locked in Show mode) → `Monitor::act` →
+    `pulse-net/control.rs` (sends, follows, logs) with `wake.rs`; logic in `pulse-core/control.rs`, `wol.rs`.
+    `neighbours.rs` reads the ARP table for the MAC suggestion. Tests: loopback devices only get loopback packets.
+  - NDI Screen (`jay212-1/ndi-screen`, TCP 7472) gets `POST /set` when the user chooses something in its detail
+    card (`app_player.rs`).
   Every probe has a timeout; nothing may block the window.
 - No `unwrap()` / `expect()` / `panic!` outside tests.
 - UI texts are English. Only glyphs of egui's default fonts in UI strings.

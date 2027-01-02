@@ -6,6 +6,7 @@
 //! * consoles that answer their query (X32/M32, X Air, Wing) on a port of their own,
 //! * an Art-Net node that answers ArtPoll, a lighting desk that sends a universe,
 //! * TCP services (Show Master, anything with a port),
+//! * a computer that sleeps until a magic packet wakes it,
 //! * announcements (Dante, Lantern, NDI) written straight into Pulse's findings:
 //!   the simulator never announces anything on the real network.
 //!
@@ -18,6 +19,7 @@ pub mod demo;
 
 use pulse_core::artnet::{self, PollReply};
 use pulse_core::model::{service_short, ConsoleModel};
+use pulse_core::wol::Mac;
 use pulse_net::console;
 use pulse_net::found::{lock, Found, Listener, Service};
 use pulse_net::monitor::now_ms;
@@ -65,6 +67,14 @@ pub enum Kind {
     Agent {
         host: String,
         processes: Vec<String>,
+    },
+    /// A computer with Pulse Agent that sleeps until a magic packet for
+    /// `mac` arrives (UDP, on the port its agent has), and then takes `boot`
+    /// to start. Down = asleep: [`Sim::set_down`] puts it to sleep again.
+    Computer {
+        host: String,
+        mac: Mac,
+        boot: Duration,
     },
 }
 
@@ -649,6 +659,29 @@ fn spawn_device(
             h.spawn(agent_service(first, port, fault, host, processes));
             Ok(port)
         }
+        Kind::Computer { host, mac, boot } => {
+            let (l, udp) = same_port()?;
+            let port = l.local_addr()?.port();
+            l.set_nonblocking(true)?;
+            let first = tokio::net::TcpListener::from_std(l)?;
+            fault.down.store(true, Ordering::Relaxed);
+            h.spawn(agent_service(first, port, fault.clone(), host, Vec::new()));
+            h.spawn(async move {
+                let mut buf = [0u8; 200];
+                loop {
+                    let Ok((n, _)) = udp.recv_from(&mut buf).await else {
+                        continue;
+                    };
+                    if Mac::of_magic_packet(&buf[..n]) == Some(mac)
+                        && fault.down.load(Ordering::Relaxed)
+                    {
+                        tokio::time::sleep(boot).await;
+                        fault.down.store(false, Ordering::Relaxed);
+                    }
+                }
+            });
+            Ok(port)
+        }
         Kind::ShowMaster => {
             let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
             let port = l.local_addr()?.port();
@@ -658,6 +691,19 @@ fn spawn_device(
                 SHOW_MASTER.to_string()
             }));
             Ok(port)
+        }
+    }
+}
+
+/// A TCP listener and a UDP socket on the same port.
+fn same_port() -> std::io::Result<(std::net::TcpListener, tokio::net::UdpSocket)> {
+    let mut tries = 0;
+    loop {
+        let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        match pulse_net::udp::bind(Ipv4Addr::LOCALHOST, l.local_addr()?.port(), false) {
+            Ok(u) => return Ok((l, u)),
+            Err(e) if tries >= 20 => return Err(e),
+            Err(_) => tries += 1,
         }
     }
 }

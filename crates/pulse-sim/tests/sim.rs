@@ -94,7 +94,7 @@ fn every_simulated_device_passes_its_checks() {
         s.profile
             .devices
             .iter()
-            .filter(|d| !d.address.starts_with("192.0.2."))
+            .filter(|d| !d.address.starts_with("192.0.2.") && d.name != "Video PC")
             .all(|d| {
                 let st = s.engine.device(d.id).unwrap();
                 // Every check's last run passed, not only the device light
@@ -573,4 +573,82 @@ fn the_agent_answers_over_http() {
             },
         ]
     );
+}
+
+/// The events about what was done to `name`.
+fn done(s: &Shared, name: &str) -> Vec<String> {
+    s.log
+        .iter()
+        .filter(|e| e.kind == pulse_core::EventKind::Action && e.name == name)
+        .map(|e| e.cause.clone())
+        .collect()
+}
+
+#[test]
+fn a_sleeping_computer_wakes_on_a_magic_packet() {
+    use pulse_core::control::{Act, Stage};
+    use pulse_core::wol::Mac;
+    let mac = Mac([2, 0, 0, 0, 0, 9]);
+    let sim = Sim::start(vec![Spec::new(
+        "Playback",
+        Kind::Computer {
+            host: "playback".into(),
+            mac,
+            boot: Duration::from_millis(1500),
+        },
+    )])
+    .unwrap();
+    let mut p = Profile::default();
+    let agent = |port| CheckKind::Agent {
+        processes: Vec::new(),
+        min_free_gb: 1.0,
+        port: Some(port),
+    };
+    let a = p.add_device(pulse_core::DeviceKind::Computer, "Playback", "127.0.0.1");
+    // Real addresses stay out of reach in tests.
+    let b = p.add_device(pulse_core::DeviceKind::Computer, "Elsewhere", "192.0.2.9");
+    let c = p.add_device(pulse_core::DeviceKind::Computer, "No MAC", "127.0.0.1");
+    for id in [a, b, c] {
+        let d = p.device_mut(id).unwrap();
+        d.checks[0].kind = agent(sim.device("Playback").unwrap().port);
+    }
+    // Another computer's packet does not wake it.
+    p.device_mut(a).unwrap().mac = Mac([2, 0, 0, 0, 0, 8]).to_string();
+    p.device_mut(b).unwrap().mac = mac.to_string();
+    quick(&mut p);
+    let m = Monitor::start(p.clone(), opts()).unwrap();
+    wait(&m, "asleep", 10, |s| status(s, "Playback") == Status::Down);
+    m.act(vec![a, b, c], Act::Wake);
+    wait(&m, "sent or refused", 5, |s| {
+        s.actions.len() == 3 && s.actions.values().all(|a| a.stage != Stage::Sending)
+    });
+    m.with(|s| {
+        assert!(matches!(s.actions[&a].stage, Stage::Waiting { .. }));
+        assert_eq!(s.actions[&b].stage, Stage::Failed);
+        assert!(s.actions[&b].text.contains("no network"));
+        assert!(s.actions[&c].text.contains("no valid MAC"));
+        assert_eq!(done(s, "No MAC").len(), 1);
+    });
+    std::thread::sleep(Duration::from_millis(2500));
+    m.with(|s| assert_eq!(status(s, "Playback"), Status::Down));
+
+    p.device_mut(a).unwrap().mac = mac.to_string();
+    m.set_profile(p);
+    m.act(vec![a], Act::Wake);
+    wait(&m, "awake", 15, |s| {
+        status(s, "Playback") == Status::Ok && s.actions[&a].stage == Stage::Done
+    });
+    m.with(|s| {
+        let log = done(s, "Playback");
+        assert_eq!(log.len(), 3, "{log:?}");
+        assert_eq!(
+            log[1],
+            "Wake: magic packet for 02:00:00:00:00:09 sent (this computer)"
+        );
+        assert!(
+            log[2].starts_with("Wake: the device answers after"),
+            "{log:?}"
+        );
+        assert!(s.load.packets > 0);
+    });
 }

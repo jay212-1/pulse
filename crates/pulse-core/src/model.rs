@@ -537,6 +537,7 @@ pub struct Device {
     pub area: String,
     /// IP address or host name.
     pub address: String,
+    /// To wake it over the network ([`crate::wol`]).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub mac: String,
     /// Network interface to use (name); empty = the system's choice.
@@ -714,12 +715,14 @@ impl Profile {
         Some(id)
     }
 
-    /// A copy of a device (new ids, " copy" appended), right after it.
+    /// A copy of a device (new ids, " copy" appended, without the MAC
+    /// address: that is another computer's), right after it.
     pub fn duplicate(&mut self, device: Id) -> Option<Id> {
         let pos = self.devices.iter().position(|d| d.id == device)?;
         let mut copy = self.devices[pos].clone();
         copy.id = self.alloc_id();
         copy.name = format!("{} copy", copy.name);
+        copy.mac.clear();
         for c in &mut copy.checks {
             c.id = self.alloc_id();
         }
@@ -781,7 +784,9 @@ mod tests {
         let mut p = Profile::default();
         let a = p.add_device(DeviceKind::Stagebox, "SB1", "10.0.0.11");
         p.add_device(DeviceKind::Console, "FOH", "10.0.0.1");
+        p.devices[0].mac = "00:1B:21:0A:BC:05".into();
         let b = p.duplicate(a).unwrap_or(0);
+        assert_eq!(p.devices[1].mac, "");
         assert_eq!(p.devices[1].id, b);
         assert_eq!(p.devices[1].name, "SB1 copy");
         assert_ne!(p.devices[1].checks[0].id, p.devices[0].checks[0].id);

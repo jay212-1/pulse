@@ -1,6 +1,6 @@
 //! NDI Screen in the detail panel: what the player shows, and choosing its
 //! source, display and fit, switching the output and the test pattern.
-//! The only place where Pulse changes a device, and only on a click.
+//! It changes the device, so only on a click.
 
 use crate::app::{now_ms, App};
 use crate::look;

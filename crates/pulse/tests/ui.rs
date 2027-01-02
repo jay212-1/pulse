@@ -170,7 +170,10 @@ fn demo_shows_the_light_with_reasons_tiles_and_details() {
     h.get_by_label("Problems only").click();
     settle(&mut h);
 
-    // Details and acknowledging: both known problems acknowledged -> green.
+    wait(&mut h, "the Video PC asleep", 20, |a| {
+        device_status(a, "Video PC") == Status::Down
+    });
+    // Details and acknowledging: all known problems acknowledged -> green.
     h.get_by_label("Device IEM rack: Down").click();
     settle(&mut h);
     h.get_by_label("Check now");
@@ -182,6 +185,10 @@ fn demo_shows_the_light_with_reasons_tiles_and_details() {
     });
     h.get_by_label("Device IEM rack: Down (acknowledged)");
     h.get_by_label("Device Projector: Down").click();
+    settle(&mut h);
+    h.get_by_label("Acknowledge").click();
+    settle(&mut h);
+    h.get_by_label("Device Video PC: Down").click();
     settle(&mut h);
     h.get_by_label("Acknowledge").click();
     wait(&mut h, "all green", 3, |a| light(a) == Status::Ok);
@@ -204,7 +211,7 @@ fn inventory_bulk_changes_and_delete_with_confirmation() {
     assert_eq!(h.state().page, Page::Inventory);
     h.get_by_label("Select all").click();
     settle(&mut h);
-    h.get_by_label("14 devices selected");
+    h.get_by_label("15 devices selected");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Optional")
         .click();
     settle(&mut h);
@@ -217,10 +224,10 @@ fn inventory_bulk_changes_and_delete_with_confirmation() {
     h.get_by_label("Delete…").click();
     settle(&mut h);
     // Nothing gone before the confirmation.
-    assert_eq!(h.state().profile().unwrap().devices.len(), 14);
+    assert_eq!(h.state().profile().unwrap().devices.len(), 15);
     h.get_by_label("Cancel").click();
     settle(&mut h);
-    assert_eq!(h.state().profile().unwrap().devices.len(), 14);
+    assert_eq!(h.state().profile().unwrap().devices.len(), 15);
     h.get_by_label("Select none").click();
     settle(&mut h);
     h.get_by_label("FOH desk").click();
@@ -241,7 +248,7 @@ fn inventory_bulk_changes_and_delete_with_confirmation() {
     h.get_by_label("Delete").click();
     settle(&mut h);
     let p = h.state().profile().unwrap();
-    assert_eq!(p.devices.len(), 13);
+    assert_eq!(p.devices.len(), 14);
     assert!(p.devices.iter().all(|d| d.name != "FOH desk"));
 }
 
@@ -366,8 +373,9 @@ fn pre_show_check_signs_off_and_writes_the_report() {
     h.get_by_label("Try the demo").click();
     settle(&mut h);
     wait(&mut h, "the dead devices down", 20, |a| {
-        device_status(a, "IEM rack") == Status::Down
-            && device_status(a, "Projector") == Status::Down
+        ["IEM rack", "Projector", "Video PC"]
+            .iter()
+            .all(|n| device_status(a, n) == Status::Down)
     });
     h.get_by_label("Pre-show check").click();
     settle(&mut h);
@@ -381,12 +389,12 @@ fn pre_show_check_signs_off_and_writes_the_report() {
     h.get_by_label("Your name").click();
     h.get_by_label("Your name").type_text("Test Person");
     settle(&mut h);
-    // Two open problems: one acknowledged as known, the other released open.
+    // Three open problems: one acknowledged as known, the others released open.
     h.get_by_label("Known: IEM rack").click();
     wait(&mut h, "acknowledged", 3, |a| {
         a.overview().is_some_and(|o| o.acked.len() == 1)
     });
-    h.get_by_label("Release with 1 open problem (listed in the report)")
+    h.get_by_label("Release with 2 open problems (listed in the report)")
         .click();
     settle(&mut h);
     shot(&mut h, "preshow");
@@ -397,7 +405,7 @@ fn pre_show_check_signs_off_and_writes_the_report() {
     assert!(s.error.is_none(), "{:?}", s.error);
     let html = std::fs::read_to_string(s.html.unwrap()).unwrap();
     assert!(html.contains("Technology released by <b>Test Person</b>"));
-    assert!(html.contains("Released with 2 known problems"), "{html}");
+    assert!(html.contains("Released with 3 known problems"), "{html}");
     assert!(html.contains("Acknowledged as known: known at the pre-show check"));
     let csv = std::fs::read_to_string(s.csv.unwrap()).unwrap();
     assert!(csv.lines().count() >= 14);
@@ -423,7 +431,7 @@ fn show_mode_is_calm_and_the_light_window_opens() {
     h.get_by_label("Problem IEM rack: Down");
     // OK devices are not shown one by one, and there is no navigation.
     assert!(h.query_by_label("Device FOH desk: OK").is_none());
-    assert!(h.query_by_label("Inventory  (14)").is_none());
+    assert!(h.query_by_label("Inventory  (15)").is_none());
     h.get_by_label("Sound on new problems");
     assert!(!h.state().settings.sound, "the sound is off by default");
     shot(&mut h, "show");
@@ -438,7 +446,7 @@ fn show_mode_is_calm_and_the_light_window_opens() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Check")
         .click();
     settle(&mut h);
-    h.get_by_label("Inventory  (14)");
+    h.get_by_label("Inventory  (15)");
 }
 
 #[test]
@@ -569,7 +577,7 @@ fn devices_come_over_from_a_blueprint_exchange_file() {
     settle(&mut h);
     h.get_by_label("Blueprint: 2 devices added, 1 without an address (switched off)");
     let p = h.state().profile().unwrap();
-    assert_eq!(p.devices.len(), 16);
+    assert_eq!(p.devices.len(), 17);
     let si = p.devices.iter().find(|d| d.name == "Si Impact").unwrap();
     assert!(si
         .checks
@@ -729,6 +737,133 @@ fn an_ndi_screen_shows_what_it_plays_and_takes_a_new_source() {
         got.lock().unwrap().len() == 2
     });
     assert_eq!(got.lock().unwrap()[1], r#"{"test":true}"#);
+}
+
+fn actions(app: &App, name: &str) -> Vec<String> {
+    app.monitor.as_ref().unwrap().with(|s| {
+        s.log
+            .iter()
+            .filter(|e| e.kind == pulse_core::EventKind::Action && e.name == name)
+            .map(|e| e.cause.clone())
+            .collect()
+    })
+}
+
+#[test]
+fn a_sleeping_computer_is_woken_from_its_card_but_not_in_show_mode() {
+    let mut h = harness();
+    h.get_by_label("Try the demo").click();
+    settle(&mut h);
+    wait(&mut h, "the Video PC asleep", 20, |a| {
+        device_status(a, "Video PC") == Status::Down
+    });
+    h.get_by_label("Device Video PC: Down").click();
+    settle(&mut h);
+    // Show mode: everything to read, nothing to click.
+    h.state_mut().mode = pulse::Mode::Show;
+    settle(&mut h);
+    h.get_by_label("Locked in Show mode. Switch to Check or Diagnose.");
+    h.get_by_label("Wake").click();
+    settle(&mut h);
+    let id = h.state().selected.unwrap();
+    h.state_mut().act(vec![id], pulse_core::control::Act::Wake);
+    std::thread::sleep(Duration::from_millis(300));
+    settle(&mut h);
+    shot(&mut h, "wake-locked");
+    assert!(actions(h.state(), "Video PC").is_empty());
+
+    h.state_mut().mode = pulse::Mode::Check;
+    settle(&mut h);
+    shot(&mut h, "wake-before");
+    h.get_by_label("Wake").click();
+    wait(&mut h, "waking", 5, |a| {
+        a.tiles()
+            .iter()
+            .any(|t| t.name == "Video PC" && t.cause.starts_with("waking…"))
+    });
+    h.get_by_label_contains("waking… (");
+    shot(&mut h, "wake-waiting");
+    wait(&mut h, "awake", 30, |a| {
+        device_status(a, "Video PC") == Status::Ok && actions(a, "Video PC").len() == 2
+    });
+    shot(&mut h, "wake-done");
+    assert!(actions(h.state(), "Video PC")[1].contains("answers after"));
+
+    // All of them, and those of an area: nobody sleeps any more.
+    h.get_by_label("Wake all").click();
+    settle(&mut h);
+    h.get_by_label_contains("Nothing to wake");
+    h.get_by_label("Actions for Video").click();
+    settle(&mut h);
+    shot(&mut h, "area-actions");
+    h.get_by_label("Wake computers").click();
+    settle(&mut h);
+    assert_eq!(actions(h.state(), "Video PC").len(), 2);
+    h.state_mut().page = Page::Log;
+    settle(&mut h);
+    shot(&mut h, "wake-log");
+}
+
+#[test]
+fn the_mac_address_is_taken_over_from_the_network() {
+    let mut h = harness();
+    const MAC: pulse_core::wol::Mac = pulse_core::wol::Mac([0, 0x1b, 0x21, 0x0a, 0xbc, 5]);
+    h.state_mut().neighbours = || vec![(std::net::Ipv4Addr::new(192, 0, 2, 7), MAC)];
+    let mut p = pulse_core::Profile::default();
+    for (n, mac) in [("Playback", ""), ("Spare", "00:1B:21:0A:BC:0")] {
+        let id = p.add_device(pulse_core::DeviceKind::Computer, n, "192.0.2.7");
+        let d = p.device_mut(id).unwrap();
+        d.mac = mac.into();
+        // What it is asked is this computer's business: it answers.
+        d.checks[0].kind = pulse_core::CheckKind::Interface {
+            name: pulse_net::interfaces::list()
+                .into_iter()
+                .find(|n| n.loopback)
+                .unwrap()
+                .name,
+        };
+    }
+    h.state_mut().start_document(p, None);
+    wait(&mut h, "an answer", 10, |a| {
+        device_status(a, "Playback") == Status::Ok
+    });
+    h.get_by_label("Device Playback: OK").click();
+    settle(&mut h);
+    h.get_by_label("No MAC address yet");
+    wait(&mut h, "the suggestion", 5, |_| true);
+    std::thread::sleep(Duration::from_millis(200));
+    settle(&mut h);
+    shot(&mut h, "mac-suggestion");
+    h.get_by_label("Use this MAC").click();
+    settle(&mut h);
+    let mac =
+        |h: &Harness<'static, App>, i: usize| h.state().profile().unwrap().devices[i].mac.clone();
+    assert_eq!(mac(&h, 0), "00:1B:21:0A:BC:05");
+    assert!(h.query_by_label("Use this MAC").is_none());
+
+    // The same in the inventory, where a typing error is pointed out.
+    h.state_mut().page = Page::Inventory;
+    settle(&mut h);
+    h.get_by_label("Spare").click();
+    settle(&mut h);
+    std::thread::sleep(Duration::from_millis(200));
+    settle(&mut h);
+    // "0" counts as "00".
+    h.get_by_label("The network shows 00:1B:21:0A:BC:05");
+    let field = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "MAC");
+    field.click();
+    field.type_text("x");
+    settle(&mut h);
+    h.get_by_label_contains("No MAC address, like");
+    shot(&mut h, "inventory-mac");
+    h.get_by_label("Use this MAC").click();
+    settle(&mut h);
+    assert_eq!(mac(&h, 1), "00:1B:21:0A:BC:05");
+    h.get_by_label("Select all").click();
+    settle(&mut h);
+    h.get_by_label("Do now");
+    h.get_by_label("Wake");
+    shot(&mut h, "inventory-wake-selected");
 }
 
 /// What the screen reader sees: text, its rectangle in points, whether nothing may lie on it.

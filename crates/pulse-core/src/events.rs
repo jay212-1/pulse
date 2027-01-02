@@ -1,5 +1,5 @@
 //! The event log: every status change with time, device, old -> new and
-//! cause, plus acknowledgements. Kept in memory (bounded), filterable,
+//! cause, acknowledgements, and what Pulse was told to do. Kept in memory (bounded), filterable,
 //! exported as CSV.
 
 use crate::model::{Device, Id};
@@ -22,6 +22,9 @@ pub enum EventKind {
     AckCleared,
     /// Something a check noticed that changes no status by itself.
     Note,
+    /// Somebody did something to the device (woke it, switched it), or how
+    /// that ended.
+    Action,
 }
 
 impl EventKind {
@@ -32,6 +35,7 @@ impl EventKind {
             EventKind::Unacked => "Acknowledgement removed".into(),
             EventKind::AckCleared => "Acknowledgement ended".into(),
             EventKind::Note => "Noticed".into(),
+            EventKind::Action => "Action".into(),
         }
     }
     /// The status it changed to, if it is a status change.

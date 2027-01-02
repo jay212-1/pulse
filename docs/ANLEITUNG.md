@@ -2,7 +2,8 @@
 
 Pulse prüft vor und während der Show, ob die Technik erreichbar ist und läuft: Pult, Stageboxen,
 NDI-Quellen, Art-Net- und sACN-Universen, Tablets, Zuspiel- und Backup-Rechner, Switches. Daraus
-wird eine Ampel mit Begründung. Pulse fragt nur ab; es schreibt nie etwas auf ein Gerät – einzige Ausnahme ist NDI Screen (Abschnitt 4a), und nur auf Klick.
+wird eine Ampel mit Begründung. Die Prüfungen fragen nur ab und ändern nie etwas an einem Gerät.
+Nur auf deinen Klick tut Pulse etwas: Rechner wecken (Abschnitt 4b) und NDI Screen bedienen (Abschnitt 4a).
 
 Die Oberfläche ist englisch. Begriffe aus dem Programm stehen hier in `Code-Schrift`.
 
@@ -39,7 +40,7 @@ stehen und was geprüft wird.
 
 Öffnen: `Open profile`, `Recent profiles`, Doppelklick auf eine `.pulse`-Datei oder die Datei ins
 Fenster ziehen. Lässt sich eine Datei nicht lesen, bleibt das offene Profil offen. Zum Ausprobieren gibt es `Try the demo`: eine erfundene Halle mit simulierten Geräten,
-bei denen ab und zu etwas ausfällt.
+bei denen ab und zu etwas ausfällt. Der `Video PC` schläft dort, bis du ihn weckst.
 
 ### Geräte aus Blueprint übernehmen
 
@@ -210,6 +211,31 @@ Jede Wahl geht sofort an den Rechner, er merkt sie sich auch über einen Neustar
 wenn das Display schwarz bleibt: keine Quelle gewählt, kein Signal, Quelle nicht im Netz, Display
 nicht angeschlossen oder NDI-Runtime fehlt. Gelb: Testbild an, Ausgang aus, oder weniger Bilder als
 die Quelle sendet. Von Hand prüfen: `http://<adresse>:7472/status` im Browser.
+
+## 4b. Rechner über das Netz wecken
+
+Pulse kann Rechner einschalten, die aus sind oder schlafen (Wake-on-LAN). Dafür braucht das Gerät seine
+MAC-Adresse:
+
+- Im Inventar bei `MAC` eintragen, oder übernehmen: Hat der Rechner einmal geantwortet, zeigt Pulse die
+  Adresse aus dem Netz (`The network shows …`), `Use this MAC` trägt sie ein. Das geht nur im selben Netz.
+- **Am Rechner selbst** muss Wake-on-LAN an sein: im BIOS/UEFI (oft „Wake on LAN“ oder „Power on by PCI-E“)
+  und im System (Windows: Eigenschaften der Netzwerkkarte, Energieverwaltung; Mac: Systemeinstellungen,
+  „Ruhezustand bei Netzwerkzugriff beenden“, weckt nur aus dem Ruhezustand). Er braucht Strom und ein
+  Netzwerkkabel, über WLAN klappt es selten.
+
+Wecken kannst du an vier Stellen:
+
+- `Wake` in den Details eines Geräts (Karte `Wake over the network`), auch unter `Diagnose`.
+- Für einen Bereich: unter `Monitor` der Knopf mit dem Ein/Aus-Symbol neben dem Bereichsnamen, `Wake computers`.
+- Für mehrere Geräte: im `Inventory` ankreuzen, dann `Wake` unter `Do now`.
+- Für alle: `Wake all` oben auf der Monitor-Seite. Der Knopf erscheint, sobald ein Gerät eine MAC-Adresse hat.
+
+Bei mehreren Geräten weckt Pulse nur die, die nicht antworten. Danach steht in den Details und auf der Kachel
+`waking…`, bis der Rechner antwortet. Kommt nach 3 Minuten nichts, sagt Pulse, woran es liegen kann.
+
+Im Modus `Show` ist das Wecken gesperrt. Von selbst weckt Pulse nie etwas. Jedes Wecken und sein Ergebnis
+stehen im `Event log` und in der `Show history`.
 
 ## 5. Vor der Show: Check
 

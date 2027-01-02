@@ -404,6 +404,7 @@ impl App {
                     }
                 });
         });
+        self.wake_panel(ui, d, st);
         ui.add_space(8.0);
 
         // Hints first: the plain-language part.

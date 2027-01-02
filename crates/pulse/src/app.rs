@@ -167,6 +167,10 @@ pub struct App {
     pub ack_note: String,
     /// Changes sent to NDI Screen players from the detail panel.
     pub player: crate::app_player::PlayerCtl,
+    /// Waking computers (and the MAC address the network shows).
+    pub control: crate::app_control::ControlState,
+    /// This computer's table of neighbours (tests: their own).
+    pub neighbours: crate::app_control::Neighbours,
     /// File dialogs (off in tests).
     pub dialogs: bool,
     /// The demo's simulated devices.
@@ -212,6 +216,8 @@ impl App {
             nics: (Vec::new(), None),
             ack_note: String::new(),
             player: Default::default(),
+            control: Default::default(),
+            neighbours: pulse_net::neighbours::table,
             dialogs: true,
             lan: true,
             sim: None,

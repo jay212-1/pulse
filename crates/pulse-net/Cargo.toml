@@ -1,6 +1,6 @@
 [package]
 name = "pulse-net"
-description = "Pulse probes and scheduler: the read-only network side"
+description = "Pulse probes and scheduler: the network side"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

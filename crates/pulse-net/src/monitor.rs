@@ -6,11 +6,13 @@
 //! The monitor owns a tokio runtime on a thread of its own, so the egui app
 //! (which has no runtime) can simply start it and read [`Monitor::with`].
 
+use crate::control::Controls;
 use crate::found::{self, Found};
 use crate::icmp::{self, Method};
 use crate::interfaces;
 use crate::mdns::Registry;
 use crate::probe::{self, Ctx, Probe};
+use pulse_core::control::{Act, Action, Stage};
 use pulse_core::discovery::{Net, DISCOVERY_SERVICES};
 use pulse_core::events::{Event, EventLog};
 use pulse_core::history::History;
@@ -127,6 +129,8 @@ pub struct Shared {
     pub running: usize,
     /// The recording of the show.
     pub recording: crate::recorder::State,
+    /// What the user last had Pulse do to a device (only since the start).
+    pub actions: BTreeMap<Id, Action>,
     /// Which one it is (they are counted).
     record_no: u64,
 }
@@ -136,6 +140,7 @@ enum Cmd {
     CheckNow(Option<Id>),
     Ack(Id, String),
     Unack(Id),
+    Act(Vec<Id>, Act),
     Mode(Mode),
     Discovery(bool),
     Scan,
@@ -178,6 +183,7 @@ impl Monitor {
             },
             running: 0,
             recording: Default::default(),
+            actions: BTreeMap::new(),
             record_no: 0,
         }));
         let found = Arc::new(Mutex::new(Found {
@@ -226,6 +232,11 @@ impl Monitor {
     }
     pub fn unack(&self, device: Id) {
         let _ = self.tx.send(Cmd::Unack(device));
+    }
+    /// Do something to devices: only for a click of the user, never for
+    /// anything that runs by itself.
+    pub fn act(&self, devices: Vec<Id>, act: Act) {
+        let _ = self.tx.send(Cmd::Act(devices, act));
     }
     /// Record the show from now on (a new file), or stop recording.
     pub fn record(&self, to: Option<crate::recorder::Target>) {
@@ -517,8 +528,19 @@ impl Drop for Listeners {
     }
 }
 
+/// Devices somebody waits for are checked at least this often.
+const FOLLOW_EVERY: Duration = Duration::from_secs(3);
+
 /// Seconds between console broadcasts while discovery is open.
 const SCAN_EVERY: Duration = Duration::from_secs(10);
+
+/// Into the log and the recording of the show.
+fn note(s: &mut Shared, recording: &mut Option<crate::recorder::Running>, events: Vec<Event>) {
+    if let Some(r) = recording {
+        r.events(&events);
+    }
+    s.log.extend(events);
+}
 
 async fn run(
     shared: Arc<Mutex<Shared>>,
@@ -543,6 +565,7 @@ async fn run(
         let s = lock(&shared);
         ls.apply(&s.profile, &found, &opts);
     }
+    let (mut controls, mut sent_rx) = Controls::new(ls.sent.clone());
     let mut last_nics = Instant::now();
     let mut last_drain = Instant::now();
     let mut last_scan: Option<Instant> = None;
@@ -607,6 +630,16 @@ async fn run(
                             }
                             log.push(e);
                         }
+                    }
+                    Cmd::Act(ids, act) => {
+                        // Without the LAN (tests): nothing leaves this computer.
+                        let nics = if opts.lan {
+                            found::lock(&found).nics.clone()
+                        } else {
+                            Vec::new()
+                        };
+                        let events = controls.start(&mut s, &ids, &act, &nics, now);
+                        note(&mut s, &mut recording, events);
                     }
                     Cmd::Mode(m) => s.mode = m,
                     Cmd::Record(to) => {
@@ -708,6 +741,14 @@ async fn run(
                 drop(s);
                 notify();
             }
+            Some(got) = sent_rx.recv() => {
+                let now = now_ms();
+                let mut s = lock(&shared);
+                let event = controls.sent(&mut s, got, now);
+                note(&mut s, &mut recording, event.into_iter().collect());
+                drop(s);
+                notify();
+            }
             _ = tick.tick() => {
                 let at = Instant::now();
                 if let Some(by) = clock.set_back(at, now_ms()) {
@@ -717,6 +758,7 @@ async fn run(
                     s.engine.clock_set_back(by);
                     s.history.clock_set_back(by);
                     s.load.since = s.load.since.saturating_sub(by);
+                    s.actions.values_mut().for_each(|a| a.clock_set_back(by));
                     s.overview = s.engine.overview(&s.profile);
                 }
                 if at.duration_since(last_drain) >= Duration::from_millis(200) {
@@ -737,6 +779,11 @@ async fn run(
                 let nics = found::lock(&found).nics.clone();
                 let (method, mode, backoff) = {
                     let s = lock(&shared);
+                    for (id, _) in s.actions.iter().filter(|(_, a)| matches!(a.stage, Stage::Waiting { .. })) {
+                        for sl in slots.values_mut().filter(|sl| sl.device == *id) {
+                            sl.next = sl.next.min(at + FOLLOW_EVERY);
+                        }
+                    }
                     let down: std::collections::HashSet<Id> = slots
                         .iter()
                         .filter(|(id, sl)| {
@@ -860,6 +907,9 @@ async fn run(
                 if last_engine_tick.elapsed() >= Duration::from_secs(1) {
                     last_engine_tick = at;
                     let now = now_ms();
+                    let events = controls.follow(&mut s, now);
+                    let acted = !events.is_empty();
+                    note(&mut s, &mut recording, events);
                     let Shared { profile, engine, log, overview, .. } = &mut *s;
                     let events = engine.tick(profile, now);
                     if let Some(r) = &mut recording {
@@ -869,7 +919,7 @@ async fn run(
                         }
                         r.tick(engine, overview, now);
                     }
-                    if !events.is_empty() {
+                    if acted || !events.is_empty() {
                         log.extend(events);
                         *overview = engine.overview(profile);
                         drop(s);

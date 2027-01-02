@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.0
+
+- **Wake computers over the network (Wake-on-LAN).** A device can have a MAC address, typed in or taken over from
+  what the network shows once the device has answered ("Use this MAC"). "Wake" is in the device's details (Check and
+  Diagnose), behind the button at an area's title, for the ticked devices in the inventory, and as "Wake all" on the
+  monitor page; for several devices only those that do not answer are woken.
+- The magic packet goes out on every network of this computer (or the device's own interface), three times. The
+  details and the tile show "waking…" until the device answers, or say after 3 minutes what to look at.
+- Pulse does this only on a click, never by itself, and not in Show mode. Who was woken and how it ended is in the
+  event log and the show history.
+- The MAC address is in the pre-show report (HTML, and the last column of the CSV). A duplicated device starts
+  without one.
+- The demo has a computer that sleeps, to try it.
+
 ## 1.9.1
 
 - **Linux:** the program and the agent run on Ubuntu 22.04 and newer (and other distributions from glibc 2.31 on), not only on the newest

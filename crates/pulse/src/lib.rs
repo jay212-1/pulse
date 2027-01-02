@@ -3,6 +3,7 @@
 //! scheduler in `pulse-net`.
 
 pub mod app;
+pub mod app_control;
 mod app_detail;
 pub mod app_diagnose;
 pub mod app_discovery;

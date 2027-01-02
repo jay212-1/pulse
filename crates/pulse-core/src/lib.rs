@@ -11,6 +11,7 @@
 
 pub mod agent;
 pub mod artnet;
+pub mod control;
 pub mod demo;
 pub mod discovery;
 pub mod events;
@@ -33,6 +34,7 @@ pub mod snmp;
 pub mod status;
 pub mod switch;
 pub mod timecode;
+pub mod wol;
 
 pub use events::{Event, EventKind, EventLog};
 pub use model::{Check, CheckKind, ConsoleModel, Criticality, Device, DeviceKind, Id, Profile};

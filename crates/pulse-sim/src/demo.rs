@@ -8,8 +8,12 @@ use crate::{Action, Kind, Sim, Spec, Step};
 use pulse_core::model::{
     CheckKind, ConsoleModel, Criticality, Profile, DANTE_SERVICE, LANTERN_SERVICE,
 };
+use pulse_core::wol::Mac;
 use pulse_core::Preset;
 use std::time::Duration;
+
+/// The MAC address of the computer that sleeps (made up: locally administered).
+const VIDEO_PC: Mac = Mac([0x02, 0x00, 0x5e, 0x10, 0x00, 0x07]);
 
 /// The simulated devices of the demo.
 pub fn specs() -> Vec<Spec> {
@@ -72,6 +76,14 @@ pub fn specs() -> Vec<Spec> {
             },
         ),
         Spec::new(
+            "Video PC",
+            Kind::Computer {
+                host: "video-pc".into(),
+                mac: VIDEO_PC,
+                boot: Duration::from_secs(8),
+            },
+        ),
+        Spec::new(
             "Media server",
             Kind::SacnSender {
                 universe: 2,
@@ -117,7 +129,7 @@ pub fn profile(sim: &Sim) -> Profile {
     let mut p = Profile {
         name: "Demo: Riverside Hall".into(),
         venue: "Riverside Hall (invented)".into(),
-        notes: "Simulated devices on this computer. The IEM rack and the projector never answer; now and then a stagebox, the light desk, Show Master or the backup's Lantern has a problem for a while.".into(),
+        notes: "Simulated devices on this computer. The IEM rack and the projector never answer, the Video PC sleeps until you wake it; now and then a stagebox, the light desk, Show Master or the backup's Lantern has a problem for a while.".into(),
         ..Profile::default()
     };
     let port = |n: &str| sim.device(n).map(|d| d.port).unwrap_or(0);
@@ -203,6 +215,25 @@ pub fn profile(sim: &Sim) -> Profile {
         "Video",
         Optional,
     );
+    let pc = add(
+        &mut p,
+        Preset::AgentComputer,
+        "Video PC",
+        lo,
+        "Video",
+        Optional,
+    );
+    if let Some(d) = p.device_mut(pc) {
+        d.mac = VIDEO_PC.to_string();
+        // This computer answers the ping, however fast asleep it is.
+        d.checks.retain(|c| c.kind != CheckKind::Ping);
+        for c in &mut d.checks {
+            if let CheckKind::Agent { port: pt, .. } = &mut c.kind {
+                *pt = Some(port("Video PC"));
+            }
+            c.critical = true;
+        }
+    }
     let desk = add(
         &mut p,
         Preset::ArtNetSender,

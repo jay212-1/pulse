@@ -3,7 +3,7 @@
 //! A probe belongs to one check of one device and may keep state between
 //! runs (the ping window, a resolved address). The scheduler moves it into a
 //! task for each run, with a hard timeout around it, and gets it back with
-//! the result. Probes only ask: they never write to a device.
+//! the result. Probes only ask: they never change a device.
 
 use crate::console;
 use crate::found::{lock, Found, Listener};
