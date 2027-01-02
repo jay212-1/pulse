@@ -45,4 +45,11 @@ Root: HKA; Subkey: "Software\Classes\Pulse.Profile\DefaultIcon"; ValueType: stri
 Root: HKA; Subkey: "Software\Classes\Pulse.Profile\shell\open\command"; ValueType: string; ValueData: """{app}\pulse.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\pulse.exe"; Description: "{cm:LaunchProgram,Pulse}"; Flags: nowait postinstall
+Filename: "{app}\pulse.exe"; Description: "{cm:LaunchProgram,Pulse}"; Flags: nowait postinstall; Check: StartAfterwards
+
+[Code]
+// Showtime Suite passes /START=0 so that "Update all" does not open every app.
+function StartAfterwards: Boolean;
+begin
+  Result := ExpandConstant('{param:START|1}') <> '0';
+end;

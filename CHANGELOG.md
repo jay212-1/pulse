@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.11.1
+
+- Windows: the installer does not open Pulse afterwards when Showtime Suite asks it not to (`/START=0`).
+
 ## 1.11.0
 
 - **Switch projectors over PJLink:** power on, power off, picture off and on (AV mute), and the input, if the
