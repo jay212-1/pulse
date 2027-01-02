@@ -579,6 +579,13 @@ impl Device {
     pub fn check(&self, id: Id) -> Option<&Check> {
         self.checks.iter().find(|c| c.id == id)
     }
+
+    /// The check that talks PJLink with it, if it is a projector being checked.
+    pub fn projector(&self) -> Option<&Check> {
+        self.checks
+            .iter()
+            .find(|c| self.enabled && c.enabled && matches!(c.kind, CheckKind::PjLink { .. }))
+    }
 }
 
 /// How optional devices colour the area and overall lights.

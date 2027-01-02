@@ -3,6 +3,7 @@
 //! search, "problems only" and the area chosen in the navigation.
 
 use crate::app::{ago, now_ms, when, App, Sort};
+use crate::app_control::Place;
 use crate::look;
 use crate::theme;
 use crate::ui_buttons::{button, icon_only, Icon};
@@ -45,6 +46,12 @@ pub fn calm_text(o: &Overview) -> String {
         "No problems apart from the acknowledged ones."
     } else if o.light == Status::Unknown {
         "Waiting for the first results."
+    } else if c.unknown > 0 && c.unknown == c.switched {
+        return format!(
+            "No problems. {} projector{} off on purpose, or warming up.",
+            c.unknown,
+            if c.unknown == 1 { " is" } else { "s are" }
+        );
     } else if c.unknown > 0 {
         // Switched off, or nothing could be asked.
         return format!(
@@ -121,6 +128,8 @@ impl App {
         self.light_header(ui, &o, now);
         ui.add_space(12.0);
         self.tile_filter(ui);
+        let projectors = self.group(|_| true).projectors;
+        self.confirm_off(ui, Place::Monitor, &projectors);
         ui.add_space(8.0);
 
         let mut tiles = self.tiles();

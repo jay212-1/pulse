@@ -3,7 +3,7 @@
 Pulse prüft vor und während der Show, ob die Technik erreichbar ist und läuft: Pult, Stageboxen,
 NDI-Quellen, Art-Net- und sACN-Universen, Tablets, Zuspiel- und Backup-Rechner, Switches. Daraus
 wird eine Ampel mit Begründung. Die Prüfungen fragen nur ab und ändern nie etwas an einem Gerät.
-Nur auf deinen Klick tut Pulse etwas: Rechner wecken (Abschnitt 4b) und NDI Screen bedienen (Abschnitt 4a).
+Nur auf deinen Klick tut Pulse etwas: Rechner wecken (Abschnitt 4b), Beamer schalten (Abschnitt 4c) und NDI Screen bedienen (Abschnitt 4a).
 
 Die Oberfläche ist englisch. Begriffe aus dem Programm stehen hier in `Code-Schrift`.
 
@@ -40,7 +40,8 @@ stehen und was geprüft wird.
 
 Öffnen: `Open profile`, `Recent profiles`, Doppelklick auf eine `.pulse`-Datei oder die Datei ins
 Fenster ziehen. Lässt sich eine Datei nicht lesen, bleibt das offene Profil offen. Zum Ausprobieren gibt es `Try the demo`: eine erfundene Halle mit simulierten Geräten,
-bei denen ab und zu etwas ausfällt. Der `Video PC` schläft dort, bis du ihn weckst.
+bei denen ab und zu etwas ausfällt. Der `Video PC` schläft dort, bis du ihn weckst, und den
+`Stage projector` kannst du schalten.
 
 ### Geräte aus Blueprint übernehmen
 
@@ -144,8 +145,8 @@ Ab Show Master 1.8.0 sagt das Programm Pulse, wie es ihm geht. Dafür muss in Sh
 
 ### Beamer (Epson und andere)
 
-Epson-Beamer mit Netzwerkanschluss sprechen in der Regel PJLink, viele andere Marken auch. Pulse fragt nur ab,
-es schaltet nichts.
+Epson-Beamer mit Netzwerkanschluss sprechen in der Regel PJLink, viele andere Marken auch. Die Prüfung fragt
+nur ab. Schalten kannst du den Beamer auf Klick (Abschnitt 4c).
 
 1. Im Netzwerkmenü des Beamers PJLink einschalten. Ist dort ein PJLink-Passwort gesetzt, trägst du es in
    Pulse im Inventar ein. Es steht dann im Klartext im Profil.
@@ -236,6 +237,34 @@ Bei mehreren Geräten weckt Pulse nur die, die nicht antworten. Danach steht in 
 
 Im Modus `Show` ist das Wecken gesperrt. Von selbst weckt Pulse nie etwas. Jedes Wecken und sein Ergebnis
 stehen im `Event log` und in der `Show history`.
+
+## 4c. Beamer schalten
+
+Beamer mit einer PJLink-Prüfung kannst du aus Pulse schalten. Bei einem Gerät steht in den Details die Karte
+`Projector`:
+
+- `Power on` und `Power off…`. Vor dem Ausschalten fragt Pulse jedes Mal nach.
+- `Picture off` und `Picture on`: Bild (und Ton) stumm, der Beamer bleibt an (AV-Mute, Shutter).
+- `Input`: der Eingang, falls der Beamer seine Eingänge nennt.
+
+Für einen Bereich geht dasselbe unter `Monitor` über den Knopf mit dem Ein/Aus-Symbol neben dem Bereichsnamen, für
+mehrere angekreuzte Geräte im `Inventory` unter `Do now`. Die Rückfrage nennt dann alle Beamer beim Namen.
+
+Beim Aufwärmen und Abkühlen nimmt ein Beamer keine Befehle an. Pulse zeigt das an und schickt nichts.
+Jeder Befehl geht genau einmal raus. Lehnt der Beamer ihn ab, steht der Grund da, und du entscheidest.
+
+**Absichtlich aus ist keine Störung.** Ein mit Pulse ausgeschalteter Beamer wird grau (`off on purpose`) und
+färbt die Ampel nicht, auch mit `must be on` und auch, wenn er im Standby gar nicht mehr antwortet. Das gilt:
+
+- bis er wieder eingeschaltet wird, mit Pulse oder mit der Fernbedienung. Zum Aufwärmen hat er 3 Minuten, danach
+  wird er wieder normal bewertet.
+- nicht für Störungen, die er selbst meldet (Lampe, Temperatur ...): Die zählen weiter.
+- nicht über einen Neustart von Pulse oder ein neu geöffnetes Profil hinweg.
+
+Schaltest du den Beamer mit der Fernbedienung aus, weiß Pulse nichts davon: Mit `must be on` wird er rot.
+
+Im Modus `Show` ist das Schalten gesperrt. Jeder Befehl und sein Ergebnis stehen im `Event log` und in der
+`Show history`.
 
 ## 5. Vor der Show: Check
 

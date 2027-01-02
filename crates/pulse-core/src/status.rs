@@ -6,6 +6,7 @@
 
 use crate::events::{Event, EventKind};
 use crate::model::{CheckKind, Criticality, Device, Id, OptionalEffect, Profile, Rules};
+use crate::pjlink::{self, Power, Reading};
 use crate::probe::{Outcome, ProbeResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
@@ -145,6 +146,35 @@ pub struct Ack {
     pub status: Status,
 }
 
+/// A projector switched off with Pulse gets until then to do it.
+pub const OFF_MS: Ms = 300_000;
+/// So long it may take from switching on until the picture is there.
+pub const ON_MS: Ms = 180_000;
+/// No answer for so long after switching off: its standby leaves the network.
+pub const GONE_MS: Ms = 30_000;
+
+/// A projector somebody switched with Pulse: being off is no problem then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switched {
+    /// Off on purpose, until it is switched on again (with Pulse or not).
+    Off {
+        at: Ms,
+        /// It was off since (right after the command it still says "on").
+        seen: bool,
+    },
+    /// On again, but not there yet.
+    On { until: Ms },
+}
+
+impl Switched {
+    fn text(self) -> &'static str {
+        match self {
+            Switched::Off { .. } => "off on purpose",
+            Switched::On { .. } => "warming up",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeviceState {
     /// What the tile shows (flapping included).
@@ -157,6 +187,8 @@ pub struct DeviceState {
     pub ack: Option<Ack>,
     pub flapping: bool,
     pub checks: BTreeMap<Id, CheckState>,
+    /// Somebody switched this projector with Pulse.
+    pub switched: Option<Switched>,
     /// Status without flapping, and when it last changed between good and bad.
     base: Status,
     flips: VecDeque<Ms>,
@@ -197,6 +229,8 @@ pub struct Counts {
     pub down: usize,
     pub unknown: usize,
     pub acked: usize,
+    /// Of the unknown ones: projectors switched off (or on) on purpose.
+    pub switched: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -279,6 +313,10 @@ impl Engine {
                 st.flips.clear();
                 st.base = Status::Unknown;
                 st.last_seen = None;
+                st.switched = None;
+            }
+            if d.projector().is_none() {
+                st.switched = None;
             }
             for c in d.checks.iter().filter(|c| d.enabled && c.enabled) {
                 let s = st.checks.entry(c.id).or_insert_with(|| CheckState {
@@ -314,21 +352,66 @@ impl Engine {
         let Some(cs) = st.checks.get_mut(&check) else {
             return Vec::new();
         };
-        cs.feed(r, d.hysteresis.fail_after, d.hysteresis.ok_after, now);
-        if r.answered() {
-            st.last_seen = Some(now);
-        }
         let mut out: Vec<Event> = r
             .notes
             .iter()
             .map(|n| Event::new(now, d, EventKind::Note, n))
             .collect();
+        let pjlink = d.projector().is_some_and(|c| c.id == check);
+        let reading = if pjlink {
+            Reading::from_raw(&r.raw)
+        } else {
+            Reading::default()
+        };
+        if let (true, Some(was)) = (pjlink, st.switched) {
+            st.switched = go_on(was, reading.power, now);
+            if matches!(was, Switched::Off { .. })
+                && !matches!(st.switched, Some(Switched::Off { .. }))
+            {
+                out.push(Event::new(
+                    now,
+                    d,
+                    EventKind::Note,
+                    "on again, not switched by Pulse",
+                ));
+            }
+        }
+        // Being off is what was wanted: it says nothing. A lamp error does.
+        let mut excused = None;
+        if st.switched.is_some() && r.outcome != Outcome::Ok {
+            let mut x = r.clone();
+            x.outcome = if reading.faults.is_empty() {
+                Outcome::Unknown
+            } else {
+                pjlink::judge(&reading, false).0
+            };
+            excused = Some(x);
+        }
+        cs.feed(
+            excused.as_ref().unwrap_or(r),
+            d.hysteresis.fail_after,
+            d.hysteresis.ok_after,
+            now,
+        );
+        if r.answered() {
+            st.last_seen = Some(now);
+        }
         out.extend(self.update(p, device, now));
         out
     }
 
     /// Let time pass: flapping ends once the window holds fewer changes.
     pub fn tick(&mut self, p: &Profile, now: Ms) -> Vec<Event> {
+        for st in self.devices.values_mut() {
+            let over = match st.switched {
+                Some(Switched::On { until }) => now >= until,
+                Some(Switched::Off { at, seen }) => !seen && now >= at + OFF_MS,
+                None => false,
+            };
+            if over {
+                st.switched = None;
+            }
+        }
         let ids: Vec<Id> = self.devices.keys().copied().collect();
         let mut out = Vec::new();
         for id in ids {
@@ -346,11 +429,40 @@ impl Engine {
             d.last_seen.iter_mut().for_each(back);
             d.flips.iter_mut().for_each(back);
             d.ack.iter_mut().for_each(|a| back(&mut a.at));
+            match &mut d.switched {
+                Some(Switched::Off { at, .. }) => back(at),
+                Some(Switched::On { until }) => back(until),
+                None => {}
+            }
             for c in d.checks.values_mut() {
                 back(&mut c.since);
                 c.last_at.iter_mut().for_each(back);
             }
         }
+    }
+
+    /// A projector took the command to switch on or off: from now on its
+    /// being off (or not there yet) is no problem.
+    pub fn switched(&mut self, p: &Profile, device: Id, on: bool, now: Ms) -> Vec<Event> {
+        let Some(st) = self.devices.get_mut(&device) else {
+            return Vec::new();
+        };
+        st.switched = Some(if on {
+            Switched::On { until: now + ON_MS }
+        } else {
+            Switched::Off {
+                at: now,
+                seen: false,
+            }
+        });
+        // What the checks found before says nothing any more.
+        for c in st.checks.values_mut() {
+            (c.ok_run, c.bad_run, c.fail_run, c.unknown_run) = (0, 0, 0, 0);
+            if c.status != Status::Unknown {
+                (c.status, c.since) = (Status::Unknown, now);
+            }
+        }
+        self.update(p, device, now)
     }
 
     /// Acknowledge a known problem ("Tablet 2 is off on purpose").
@@ -515,6 +627,9 @@ impl Engine {
                     Status::Down => c.down += 1,
                     Status::Unknown => c.unknown += 1,
                 }
+                if st.status == Status::Unknown && st.switched.is_some() {
+                    c.switched += 1;
+                }
             }
             if st.ack.is_some() {
                 counts.acked += 1;
@@ -599,6 +714,29 @@ impl Engine {
     }
 }
 
+/// What becomes of "switched on purpose" with a new answer of the projector
+/// (`None`: it did not say).
+fn go_on(was: Switched, power: Option<Power>, now: Ms) -> Option<Switched> {
+    match (was, power) {
+        (_, Some(Power::On)) => match was {
+            // It takes a moment; `tick` ends it.
+            Switched::Off { seen: false, .. } => Some(was),
+            _ => None,
+        },
+        (Switched::Off { seen: true, .. }, Some(Power::WarmingUp)) => {
+            Some(Switched::On { until: now + ON_MS })
+        }
+        (Switched::Off { at, .. }, Some(Power::Standby | Power::Cooling)) => {
+            Some(Switched::Off { at, seen: true })
+        }
+        (Switched::Off { at, seen }, None) => Some(Switched::Off {
+            at,
+            seen: seen || now >= at + GONE_MS,
+        }),
+        _ => Some(was),
+    }
+}
+
 /// A device's status from its checks: down if a critical check (or every
 /// check) is down, warning if any check is not OK, unknown if nothing is known.
 fn device_status(d: &Device, st: &DeviceState) -> (Status, String) {
@@ -613,6 +751,18 @@ fn device_status(d: &Device, st: &DeviceState) -> (Status, String) {
         .collect();
     if checks.is_empty() {
         return (Status::Unknown, "no checks".into());
+    }
+    if let Some(s) = st.switched {
+        let fault = checks.iter().any(|(c, s)| {
+            matches!(c.kind, CheckKind::PjLink { .. })
+                && s.status.is_bad()
+                && s.last
+                    .as_ref()
+                    .is_some_and(|r| !Reading::from_raw(&r.raw).faults.is_empty())
+        });
+        if !fault {
+            return (Status::Unknown, s.text().into());
+        }
     }
     let known: Vec<_> = checks
         .iter()
@@ -720,6 +870,154 @@ mod tests {
                 .map(|s| s.status)
                 .unwrap_or(Status::Unknown)
         }
+    }
+
+    /// A projector that must be on, critical, with a ping and PJLink.
+    fn projector(t: &mut T) -> Id {
+        let id = t.add(DeviceKind::Projector, "Projector", Criticality::Critical);
+        t.p.add_check(
+            id,
+            CheckKind::PjLink {
+                password: String::new(),
+                must_be_on: true,
+                port: None,
+            },
+        );
+        for c in &mut t.p.device_mut(id).unwrap().checks {
+            c.critical = true;
+        }
+        t.e.sync(&t.p, t.now);
+        id
+    }
+
+    impl T {
+        /// One answer of the projector, 10 s after the last.
+        fn pj(&mut self, d: Id, raw: &str) -> (Status, String) {
+            self.now += 10_000;
+            let reading = Reading::from_raw(raw);
+            let (o, msg) = if raw.is_empty() {
+                (Outcome::Fail, "PJLink: no answer in time".into())
+            } else {
+                pjlink::judge(&reading, true)
+            };
+            let mut r = ProbeResult::new(o, Depth::Data, msg);
+            r.raw = raw.into();
+            let c = self.check(d, 1);
+            let ev = self.e.apply(&self.p, d, c, &r, self.now);
+            self.log.extend(ev);
+            self.log.extend(self.e.tick(&self.p, self.now));
+            let s = self.e.device(d).unwrap();
+            (s.status, s.cause.clone())
+        }
+        fn switch(&mut self, d: Id, on: bool) {
+            let ev = self.e.switched(&self.p, d, on, self.now);
+            self.log.extend(ev);
+        }
+    }
+    const ON: &str = "%1POWR=1\n%1ERST=000000";
+    const OFF: &str = "%1POWR=0\n%1ERST=ERR3";
+    const WARMING: &str = "%1POWR=3";
+    const COOLING: &str = "%1POWR=2";
+
+    #[test]
+    fn a_projector_switched_off_on_purpose_never_turns_red() {
+        let mut t = T::new();
+        let d = projector(&mut t);
+        let sb = t.first();
+        t.feed(sb, 0, Outcome::Ok);
+        t.feed(d, 0, Outcome::Ok);
+        assert_eq!(t.pj(d, ON).0, Status::Ok);
+        t.switch(d, false);
+        let off = (Status::Unknown, "off on purpose".to_string());
+        // It still says "on" for a moment, then cools down, then is off.
+        for raw in [ON, COOLING, COOLING, OFF, OFF, OFF, OFF] {
+            assert_eq!(t.pj(d, raw), off);
+        }
+        // Its standby switches the network off: the ping fails, too.
+        for _ in 0..5 {
+            assert_eq!(t.feed(d, 0, Outcome::Fail), Status::Unknown);
+            assert_eq!(t.pj(d, ""), off);
+        }
+        let o = t.e.overview(&t.p);
+        assert_eq!((o.light, o.counts.switched), (Status::Ok, 1));
+        // On again with Pulse: warming up is no problem either.
+        t.switch(d, true);
+        for raw in ["", OFF, WARMING, WARMING, WARMING, WARMING] {
+            let (s, why) = t.pj(d, raw);
+            assert_eq!((s, why.as_str()), (Status::Unknown, "warming up"));
+        }
+        assert_eq!(t.feed(d, 0, Outcome::Ok), Status::Unknown);
+        assert_eq!(t.pj(d, ON).0, Status::Ok);
+        assert!(
+            t.log.iter().all(|e| e.kind.to() != Some(Status::Down)),
+            "{:?}",
+            t.log
+        );
+        // From here on being off is a problem again.
+        for _ in 0..3 {
+            t.pj(d, OFF);
+        }
+        assert_eq!(t.status(d), Status::Down);
+    }
+
+    #[test]
+    fn switched_on_again_by_hand_ends_the_excuse() {
+        let mut t = T::new();
+        let d = projector(&mut t);
+        t.pj(d, ON);
+        t.switch(d, false);
+        t.pj(d, OFF);
+        // Somebody used the remote control.
+        assert_eq!(t.pj(d, WARMING).1, "warming up");
+        assert!(t
+            .log
+            .iter()
+            .any(|e| e.kind == EventKind::Note && e.cause.contains("not switched by Pulse")));
+        assert_eq!(t.pj(d, ON).0, Status::Ok);
+        for _ in 0..3 {
+            t.pj(d, OFF);
+        }
+        assert_eq!(t.status(d), Status::Down);
+    }
+
+    #[test]
+    fn a_projector_that_does_not_come_on_or_go_off_is_reported() {
+        let mut t = T::new();
+        let d = projector(&mut t);
+        t.pj(d, OFF);
+        t.switch(d, true);
+        for _ in 0..17 {
+            assert_eq!(t.pj(d, OFF).0, Status::Unknown);
+        }
+        for _ in 0..4 {
+            t.pj(d, OFF);
+        }
+        assert_eq!(t.status(d), Status::Down);
+        // Told to go off, but it stays on: normal again after five minutes.
+        t.pj(d, ON);
+        t.switch(d, false);
+        for _ in 0..31 {
+            t.pj(d, ON);
+        }
+        assert_eq!(t.status(d), Status::Ok);
+    }
+
+    #[test]
+    fn a_fault_counts_although_it_is_off_on_purpose() {
+        let mut t = T::new();
+        let d = projector(&mut t);
+        t.pj(d, ON);
+        t.switch(d, false);
+        for _ in 0..3 {
+            t.pj(d, "%1POWR=2\n%1ERST=002000");
+        }
+        let s = t.e.device(d).unwrap();
+        assert_eq!(s.status, Status::Down);
+        assert!(s.cause.contains("temperature error"), "{}", s.cause);
+        // Another address: another projector, nothing known.
+        t.p.device_mut(d).unwrap().address = "10.0.0.98".into();
+        t.e.sync(&t.p, t.now);
+        assert_eq!(t.e.device(d).unwrap().switched, None);
     }
 
     #[test]

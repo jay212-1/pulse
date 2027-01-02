@@ -338,11 +338,24 @@ struct Slot {
     next: Instant,
     /// When the run was due, while the packet limit holds it back.
     held: Option<Instant>,
+    /// Its device is being told something: the check waits that long.
+    told: bool,
     /// Tells this probe from the one it replaced.
     made: u64,
 }
 
 impl Slot {
+    /// This computer's address to ask from, if the device is bound to an
+    /// interface; `Err` if that is not there.
+    fn source(&self, nics: &[interfaces::Nic]) -> Result<Option<Ipv4Addr>, String> {
+        if self.interface.is_empty() || self.check.kind.passive() {
+            return Ok(None);
+        }
+        match interfaces::find(nics, &self.interface) {
+            Some(n) => Ok(Some(n.ip)),
+            None => Err(format!("interface {} is down or missing", self.interface)),
+        }
+    }
     /// Since when it waits.
     fn due(&self) -> Instant {
         self.held.unwrap_or(self.next)
@@ -398,6 +411,7 @@ fn new_slot(d: &Device, c: &Check, next: Instant) -> Slot {
         probe: Some(probe::make(d, c)),
         next,
         held: None,
+        told: false,
         made: MADE.fetch_add(1, Ordering::Relaxed),
     }
 }
@@ -744,8 +758,14 @@ async fn run(
             Some(got) = sent_rx.recv() => {
                 let now = now_ms();
                 let mut s = lock(&shared);
-                let event = controls.sent(&mut s, got, now);
-                note(&mut s, &mut recording, event.into_iter().collect());
+                // Look at once what it does now.
+                for sl in slots.values_mut().filter(|sl| sl.device == got.device()) {
+                    sl.told = false;
+                    sl.next = Instant::now();
+                }
+                let events = controls.sent(&mut s, got, now);
+                note(&mut s, &mut recording, events);
+                s.overview = s.engine.overview(&s.profile);
                 drop(s);
                 notify();
             }
@@ -778,7 +798,15 @@ async fn run(
                 }
                 let nics = found::lock(&found).nics.clone();
                 let (method, mode, backoff) = {
-                    let s = lock(&shared);
+                    let mut s = lock(&shared);
+                    let told = controls.send(&mut s, |check| match slots.get(&check) {
+                        Some(sl) if sl.probe.is_none() => None,
+                        Some(sl) => Some(sl.source(&nics)),
+                        None => Some(Err("its PJLink check is switched off".into())),
+                    });
+                    for sl in slots.values_mut().filter(|sl| told.contains(&sl.device)) {
+                        sl.told = true;
+                    }
                     for (id, _) in s.actions.iter().filter(|(_, a)| matches!(a.stage, Stage::Waiting { .. })) {
                         for sl in slots.values_mut().filter(|sl| sl.device == *id) {
                             sl.next = sl.next.min(at + FOLLOW_EVERY);
@@ -805,7 +833,7 @@ async fn run(
                 // check runs later, but none is left out.
                 let mut due: Vec<(Instant, Id)> = slots
                     .iter()
-                    .filter(|(_, sl)| sl.next <= at && sl.probe.is_some())
+                    .filter(|(_, sl)| sl.next <= at && sl.probe.is_some() && !sl.told)
                     .map(|(id, sl)| (sl.due(), *id))
                     .collect();
                 due.sort_unstable();
@@ -813,15 +841,9 @@ async fn run(
                 for (_, id) in &due {
                     let Some(slot) = slots.get_mut(id) else { continue };
                     // Bound to the device's interface: from its address, or not at all.
-                    let bound = !slot.interface.is_empty()
-                        && !slot.check.kind.passive();
-                    let (source, blocked) = if bound {
-                        match interfaces::find(&nics, &slot.interface) {
-                            Some(n) => (Some(n.ip), None),
-                            None => (None, Some(format!("interface {} is down or missing", slot.interface))),
-                        }
-                    } else {
-                        (None, None)
+                    let (source, blocked) = match slot.source(&nics) {
+                        Ok(s) => (s, None),
+                        Err(why) => (None, Some(why)),
                     };
                     let ctx = Ctx {
                         timeout: Duration::from_millis(u64::from(slot.check.timeout_ms())),

@@ -108,8 +108,10 @@ cargo run --release -p pulse-agent -- --port 7471   # the agent
 
 - Pulse never writes to devices: probes only ask (ping, TCP connect and close, protocol queries).
   The exceptions, each only on a click and never from a probe, a timer, the status page or the agent:
-  - Waking computers (Wake-on-LAN): `App::act` (`app_control.rs`, locked in Show mode) → `Monitor::act` →
-    `pulse-net/control.rs` (sends, follows, logs) with `wake.rs`; logic in `pulse-core/control.rs`, `wol.rs`.
+  - Waking computers (Wake-on-LAN) and switching projectors (PJLink): `App::act` (`app_control.rs`, locked in Show mode) → `Monitor::act` →
+    `pulse-net/control.rs` (sends, follows, logs) with `wake.rs` and `pjlink::tell`; logic in `pulse-core/control.rs`, `wol.rs`, `pjlink.rs`.
+    A command is sent once and never repeated; the device's checks wait meanwhile (one connection at a time).
+    Off on purpose = `DeviceState.switched` in `status.rs`, in memory only.
     `neighbours.rs` reads the ARP table for the MAC suggestion. Tests: loopback devices only get loopback packets.
   - NDI Screen (`jay212-1/ndi-screen`, TCP 7472) gets `POST /set` when the user chooses something in its detail
     card (`app_player.rs`).

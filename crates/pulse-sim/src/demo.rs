@@ -84,6 +84,15 @@ pub fn specs() -> Vec<Spec> {
             },
         ),
         Spec::new(
+            "Stage projector",
+            Kind::Projector {
+                password: String::new(),
+                warm: Duration::from_secs(8),
+                cool: Duration::from_secs(10),
+                inputs: vec!["11".into(), "31".into(), "32".into()],
+            },
+        ),
+        Spec::new(
             "Media server",
             Kind::SacnSender {
                 universe: 2,
@@ -129,7 +138,7 @@ pub fn profile(sim: &Sim) -> Profile {
     let mut p = Profile {
         name: "Demo: Riverside Hall".into(),
         venue: "Riverside Hall (invented)".into(),
-        notes: "Simulated devices on this computer. The IEM rack and the projector never answer, the Video PC sleeps until you wake it; now and then a stagebox, the light desk, Show Master or the backup's Lantern has a problem for a while.".into(),
+        notes: "Simulated devices on this computer. The IEM rack and the projector never answer, the Video PC sleeps until you wake it, the stage projector can be switched; now and then a stagebox, the light desk, Show Master or the backup's Lantern has a problem for a while.".into(),
         ..Profile::default()
     };
     let port = |n: &str| sim.device(n).map(|d| d.port).unwrap_or(0);
@@ -215,6 +224,27 @@ pub fn profile(sim: &Sim) -> Profile {
         "Video",
         Optional,
     );
+    let pj = add(
+        &mut p,
+        Preset::Projector,
+        "Stage projector",
+        lo,
+        "Video",
+        Important,
+    );
+    if let Some(d) = p.device_mut(pj) {
+        for c in &mut d.checks {
+            if let CheckKind::PjLink {
+                must_be_on,
+                port: pt,
+                ..
+            } = &mut c.kind
+            {
+                *must_be_on = true;
+                *pt = Some(port("Stage projector"));
+            }
+        }
+    }
     let pc = add(
         &mut p,
         Preset::AgentComputer,

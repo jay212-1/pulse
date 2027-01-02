@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.11.0
+
+- **Switch projectors over PJLink:** power on, power off, picture off and on (AV mute), and the input, if the
+  projector lists its inputs. In the card "Projector" of the device's details (Check and Diagnose), behind the button
+  at an area's title, and for the ticked devices in the inventory.
+- Switching off is asked about every time, with the names of the projectors.
+- While a projector warms up or cools down, Pulse says so and sends nothing. A command goes out once; if the
+  projector refuses it, the reason is shown and nothing is repeated.
+- **Off on purpose is no problem:** a projector switched off with Pulse is grey ("off on purpose") and does
+  not colour the light, also with "must be on" and when its standby leaves the network. That ends when it is switched
+  on again, with Pulse or with the remote control. Faults it reports (lamp, temperature ...) still count.
+- Only on a click, not in Show mode; every command and how it ended is in the event log and the show history.
+- The demo has a projector that can be switched, with its warm-up and cool-down.
+
 ## 1.10.0
 
 - **Wake computers over the network (Wake-on-LAN).** A device can have a MAC address, typed in or taken over from

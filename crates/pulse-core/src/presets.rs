@@ -124,7 +124,7 @@ impl Preset {
             Preset::ManagedSwitch => "Ping, and over SNMP (read-only, community \"public\") all ports: load, speed, errors, PoE. Enter the ports that must have 1 Gbit/s.",
             Preset::AgentComputer => "Ping, and Pulse Agent on the computer: CPU, memory, free disk, programs that must run.",
             Preset::NdiPlayer => "Ping, and NDI Screen on the computer: the picture is on the display. Choose the source and display in the device's detail panel.",
-            Preset::Projector => "Ping, and over PJLink (read-only): on or standby, faults (lamp, temperature, filter), lamp hours, input. Set \"must be on\" if standby is a problem.",
+            Preset::Projector => "Ping, and over PJLink: on or standby, faults (lamp, temperature, filter), lamp hours, input. Set \"must be on\" if standby is a problem. Switch it in the device's detail panel.",
             Preset::TimecodeMtc => "Ping, and the MIDI timecode of its RTP-MIDI session: frame rate, dropouts, jumps. Set \"must run\" if it may never stop.",
             Preset::TimecodeLtc => "LTC on an audio input of this computer: frame rate, dropouts, jumps. Choose the input in the inventory; no address needed.",
             Preset::TabletWifi => "Ping with Wi-Fi limits (more latency allowed, loss matters).",

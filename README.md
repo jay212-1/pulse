@@ -15,9 +15,10 @@ How to use it: [Anleitung](docs/ANLEITUNG.md) (German).
   Art-Net nodes and universes with frame rate and conflicts, sACN universes with priorities,
   mDNS / Dante / NDI announcements, switch ports over SNMP v2c, and show computers through the
   Pulse Agent. No check ever changes a device.
-- **What Pulse does, only on a click:** wake computers over the network (Wake-on-LAN), and choose
-  source, display and fit of NDI Screen (`jay212-1/ndi-screen`). Never by itself, never from the
-  status page; waking is locked in Show mode, and every action is in the event log.
+- **What Pulse does, only on a click:** wake computers over the network (Wake-on-LAN), switch
+  projectors over PJLink (power, picture, input), and choose source, display and fit of NDI Screen
+  (`jay212-1/ndi-screen`). Never by itself, never from the status page; waking and switching are
+  locked in Show mode and written to the event log.
 - **One light:** green, yellow, red, with the reason in plain words, per area and overall.
   Hysteresis and flapping detection keep it calm; known problems can be acknowledged.
 - **Three modes:** Check to set up (monitor, pre-show check, inventory, discovery, event log),

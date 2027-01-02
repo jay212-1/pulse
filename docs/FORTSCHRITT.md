@@ -58,3 +58,4 @@
 - 1.7.0 Beamer über PJLink. Offen: an einem echten Epson-Beamer prüfen.
 - 1.8.0 Alle Funktionen geprüft und Fehler behoben (Liste im CHANGELOG), neue Oberfläche mit Symbolblöcken in Türkis, Statusseite im selben Stil. Offen: Light window und Statusseite einmal auf echten Geräten ansehen (getestet sind Bilder aus den UI-Tests und die Seite über Loopback).
 - 1.10.0 Rechner wecken (Wake-on-LAN). Getestet gegen einen simulierten Rechner über Loopback. Offen: an echten Rechnern prüfen (Broadcast im echten Netz, Windows-PC und Mac), und die MAC-Übernahme unter Windows.
+- 1.11.0 Beamer schalten (PJLink). Getestet gegen einen simulierten Beamer mit Aufwärmen und Abkühlen über Loopback. Offen: an einem echten Beamer prüfen (Ein, Aus, Bild aus, Eingänge, Passwort, Verhalten im Standby).

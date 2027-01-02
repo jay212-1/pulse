@@ -786,7 +786,7 @@ fn check_hint(k: &CheckKind) -> &'static str {
             "Asks NDI Screen on the computer whether its source is on the display; choose source and display in the detail panel"
         }
         CheckKind::PjLink { .. } => {
-            "Asks the projector over PJLink (read-only): on or standby, faults, lamp hours, input"
+            "Asks the projector over PJLink: on or standby, faults, lamp hours, input; switch it in the detail panel"
         }
         CheckKind::Timecode { .. } => {
             "Listens to MTC (joins the RTP-MIDI session at the device's address) or LTC on an audio input: frame rate, dropouts, jumps"

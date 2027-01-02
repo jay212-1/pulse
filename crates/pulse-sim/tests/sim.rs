@@ -652,3 +652,132 @@ fn a_sleeping_computer_wakes_on_a_magic_packet() {
         assert!(s.load.packets > 0);
     });
 }
+
+#[test]
+fn a_projector_is_switched_and_being_off_on_purpose_is_no_problem() {
+    use pulse_core::control::{Act, Stage};
+    use pulse_core::pjlink::Command;
+    use std::sync::atomic::Ordering;
+    let sim = Sim::start(vec![Spec::new(
+        "Projector",
+        Kind::Projector {
+            password: "secret".into(),
+            warm: Duration::from_millis(3000),
+            cool: Duration::from_millis(3000),
+            inputs: vec!["31".into(), "32".into()],
+        },
+    )])
+    .unwrap();
+    let port = sim.device("Projector").unwrap().port;
+    let mut p = Profile::default();
+    let a = p.add_device(pulse_core::DeviceKind::Projector, "Projector", "127.0.0.1");
+    let b = p.add_device(pulse_core::DeviceKind::Projector, "Ping only", "127.0.0.1");
+    let d = p.device_mut(a).unwrap();
+    d.criticality = pulse_core::model::Criticality::Critical;
+    d.checks[0].critical = true;
+    d.checks[0].kind = CheckKind::PjLink {
+        password: "secret".into(),
+        must_be_on: true,
+        port: Some(port),
+    };
+    quick(&mut p);
+    let m = Monitor::start(p.clone(), opts()).unwrap();
+    wait(&m, "on", 10, |s| status(s, "Projector") == Status::Ok);
+    let tell = |c: Command| m.act(vec![a], Act::Projector(c));
+    let ended = |s: &Shared, n: usize| done(s, "Projector").len() >= n && !s.actions[&a].running();
+    let commands = || {
+        let f = &sim.device("Projector").unwrap().fault;
+        f.commands.load(Ordering::Relaxed)
+    };
+    let raw = |s: &Shared| {
+        let st = s.engine.device(a).unwrap();
+        st.checks
+            .values()
+            .next()
+            .unwrap()
+            .last
+            .as_ref()
+            .unwrap()
+            .raw
+            .clone()
+    };
+
+    // The picture and the input; an input it does not have is refused.
+    tell(Command::Mute(true));
+    wait(&m, "no picture", 5, |s| {
+        ended(s, 1) && raw(s).contains("AVMT=31")
+    });
+    tell(Command::Input("32".into()));
+    wait(&m, "the other input", 5, |s| {
+        ended(s, 2) && raw(s).contains("INPT=32")
+    });
+    tell(Command::Input("51".into()));
+    wait(&m, "refused", 5, |s| ended(s, 3));
+    m.with(|s| {
+        assert_eq!(s.actions[&a].stage, Stage::Failed);
+        assert!(s.actions[&a].text.contains("no such input"));
+        assert!(raw(s).contains("INST=31 32"), "{}", raw(s));
+    });
+    assert_eq!(commands(), 3);
+
+    // Off: never red, although it must be on.
+    tell(Command::Power(false));
+    wait(&m, "switching off", 5, |s| {
+        matches!(s.actions[&a].stage, Stage::Waiting { .. })
+    });
+    m.with(|s| {
+        assert_eq!(status(s, "Projector"), Status::Unknown);
+        assert_eq!(cause(s, "Projector"), "off on purpose");
+    });
+    // While it cools down it is not even asked to do something.
+    tell(Command::Power(true));
+    wait(&m, "said so", 5, |s| s.actions[&a].stage == Stage::Failed);
+    m.with(|s| assert!(s.actions[&a].text.contains("cooling down")));
+    assert_eq!(commands(), 4, "sent once, not again");
+    wait(&m, "off", 10, |s| raw(s).contains("POWR=0"));
+    std::thread::sleep(Duration::from_millis(2500));
+    // Its standby may leave the network, too.
+    sim.set_down("Projector", true);
+    std::thread::sleep(Duration::from_millis(2500));
+    m.with(|s| {
+        assert_eq!(cause(s, "Projector"), "off on purpose");
+        assert_ne!(s.overview.light, Status::Down);
+    });
+    sim.set_down("Projector", false);
+
+    tell(Command::Power(true));
+    wait(&m, "on again", 15, |s| {
+        s.actions[&a].stage == Stage::Done && status(s, "Projector") == Status::Ok
+    });
+    assert_eq!(commands(), 5);
+    tell(Command::Power(true));
+    wait(&m, "it is on", 5, |s| {
+        s.actions[&a].text.contains("on already")
+    });
+    assert_eq!(commands(), 5);
+    m.with(|s| {
+        assert!(s.log.iter().all(|e| e.kind.to() != Some(Status::Down)));
+        let log = done(s, "Projector");
+        assert!(log.iter().any(|l| l.starts_with("Power off: ")), "{log:?}");
+        assert!(
+            log.iter().any(|l| l.contains("the projector is on after")),
+            "{log:?}"
+        );
+        assert!(!log.iter().any(|l| l.contains("secret")));
+    });
+
+    // Without PJLink there is nothing to switch.
+    m.act(vec![b], Act::Projector(Command::Power(false)));
+    wait(&m, "no PJLink", 5, |s| s.actions.contains_key(&b));
+    m.with(|s| assert!(s.actions[&b].text.contains("no PJLink check")));
+    // A wrong password: said, and nothing switched.
+    if let CheckKind::PjLink { password, .. } = &mut p.device_mut(a).unwrap().checks[0].kind {
+        *password = "wrong".into();
+    }
+    m.set_profile(p);
+    tell(Command::Power(false));
+    wait(&m, "wrong password", 8, |s| {
+        s.actions[&a].stage == Stage::Failed && s.actions[&a].text.contains("password")
+    });
+    assert_eq!(commands(), 5);
+}

@@ -6,6 +6,7 @@
 //! * consoles that answer their query (X32/M32, X Air, Wing) on a port of their own,
 //! * an Art-Net node that answers ArtPoll, a lighting desk that sends a universe,
 //! * TCP services (Show Master, anything with a port),
+//! * a projector that is switched over PJLink, with its warm-up and cool-down,
 //! * a computer that sleeps until a magic packet wakes it,
 //! * announcements (Dante, Lantern, NDI) written straight into Pulse's findings:
 //!   the simulator never announces anything on the real network.
@@ -16,6 +17,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod demo;
+mod projector;
 
 use pulse_core::artnet::{self, PollReply};
 use pulse_core::model::{service_short, ConsoleModel};
@@ -76,6 +78,14 @@ pub enum Kind {
         mac: Mac,
         boot: Duration,
     },
+    /// A projector over PJLink (class 1) that is on at first and really
+    /// switches; while it warms up or cools down it refuses every command.
+    Projector {
+        password: String,
+        warm: Duration,
+        cool: Duration,
+        inputs: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +116,8 @@ pub struct Fault {
     pub fps_centi: AtomicU32,
     /// Error counter of a switch's ports.
     pub errors: AtomicU64,
+    /// Commands a projector got (also the ones it refused).
+    pub commands: AtomicU32,
 }
 
 pub struct Device {
@@ -680,6 +692,20 @@ fn spawn_device(
                     }
                 }
             });
+            Ok(port)
+        }
+        Kind::Projector {
+            password,
+            warm,
+            cool,
+            inputs,
+        } => {
+            let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+            let port = l.local_addr()?.port();
+            l.set_nonblocking(true)?;
+            let first = tokio::net::TcpListener::from_std(l)?;
+            let p = projector::Projector::new(password, warm, cool, inputs);
+            h.spawn(projector::serve(first, p, fault));
             Ok(port)
         }
         Kind::ShowMaster => {

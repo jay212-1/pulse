@@ -1,18 +1,27 @@
 //! Asks a projector over PJLink: one connection, a few questions, closed.
+//! The probe only asks; [`tell`] sends one command, for a click of the user.
 
 use crate::probe::{BoxFut, Ctx, Probe, Target};
-use pulse_core::pjlink::{greeting, judge, login, question, Greeting, Reading, QUESTIONS};
+use pulse_core::pjlink::{
+    answer, before, greeting, judge, login, question, Before, Command, Greeting, Power, Reading,
+    INPUTS, QUESTIONS,
+};
 use pulse_core::probe::{Depth, Metric, Outcome, ProbeResult};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
+
+/// Projectors may take their time over a command.
+const COMMAND_WAIT: Duration = Duration::from_secs(5);
 
 pub struct PjLinkProbe {
     target: Target,
     password: String,
     port: u16,
     must_be_on: bool,
+    /// Its answer about its inputs, once it gave one.
+    inputs: Option<String>,
 }
 
 /// One line, without its end; longer ones are no PJLink.
@@ -40,6 +49,7 @@ impl PjLinkProbe {
             password: password.to_string(),
             port,
             must_be_on,
+            inputs: None,
         }
     }
 
@@ -47,11 +57,9 @@ impl PjLinkProbe {
     async fn ask(&mut self, ctx: &Ctx) -> Result<(Reading, String, f64), (Depth, String)> {
         // Every answer may take its time, all together must end before the
         // monitor gives up on the check.
-        let until = Instant::now() + ctx.timeout + Duration::from_millis(1500);
-        let left = || {
-            until
-                .saturating_duration_since(Instant::now())
-                .min(ctx.timeout)
+        let wait = Patience {
+            each: ctx.timeout,
+            until: Instant::now() + ctx.timeout + Duration::from_millis(1500),
         };
         let ip = self
             .target
@@ -59,60 +67,157 @@ impl PjLinkProbe {
             .await
             .map_err(|e| (Depth::Reachable, e))?;
         let to = SocketAddr::new(ip, self.port);
-        let start = Instant::now();
-        let open = async {
-            match (ip, ctx.source) {
-                (IpAddr::V4(_), Some(src)) => {
-                    let s = TcpSocket::new_v4()?;
-                    s.bind(SocketAddr::new(IpAddr::V4(src), 0))?;
-                    s.connect(to).await
-                }
-                _ => TcpStream::connect(to).await,
-            }
-        };
-        let mut s = match tokio::time::timeout(left(), open).await {
-            Ok(Ok(s)) => s,
-            Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
-                return Err((Depth::Reachable, "PJLink: connection refused".into()))
-            }
-            Ok(Err(e)) => return Err((Depth::Reachable, format!("PJLink: {e}"))),
-            Err(_) => return Err((Depth::Reachable, "PJLink: no answer in time".into())),
-        };
-        let first = line(&mut s, left()).await.map_err(|e| (Depth::Port, e))?;
-        let ms = start.elapsed().as_secs_f64() * 1000.0;
-        let g = greeting(&first).ok_or((Depth::Port, "answers, but not PJLink".to_string()))?;
-        if matches!(g, Greeting::Password(_)) && self.password.is_empty() {
-            return Err((
-                Depth::Answers,
-                "the projector wants its PJLink password".into(),
-            ));
-        }
+        let (mut s, mut before, ms) = open(to, ctx.source, &self.password, &wait).await?;
         let mut r = Reading::default();
         let mut raw = String::new();
-        let mut before = login(&g, &self.password);
-        for q in QUESTIONS {
+        let inputs = self.inputs.is_none().then_some(INPUTS);
+        for q in QUESTIONS.into_iter().chain(inputs) {
             let text = std::mem::take(&mut before) + &question(q);
             s.write_all(text.as_bytes())
                 .await
                 .map_err(|e| (Depth::Answers, e.to_string()))?;
-            match line(&mut s, left()).await {
+            match line(&mut s, wait.left()).await {
                 Ok(l) => {
                     r.take(&l).map_err(|e| (Depth::Answers, e))?;
-                    raw.push_str(&l);
-                    raw.push('\n');
+                    if q != INPUTS {
+                        raw.push_str(&l);
+                        raw.push('\n');
+                    } else if !r.inputs.is_empty() || l.contains("ERR1") {
+                        // It has told them, or never will.
+                        self.inputs = Some(l);
+                    }
                 }
                 // Some leave out an answer they do not know.
                 Err(_) if r.power.is_some() => break,
                 Err(e) => return Err((Depth::Answers, e)),
             }
         }
+        raw.push_str(self.inputs.as_deref().unwrap_or(""));
         Ok((r, raw.trim_end().to_string(), ms))
     }
 }
 
+/// How long to wait for an answer.
+struct Patience {
+    each: Duration,
+    until: Instant,
+}
+
+impl Patience {
+    fn left(&self) -> Duration {
+        self.until
+            .saturating_duration_since(Instant::now())
+            .min(self.each)
+    }
+}
+
+/// Connects and reads the greeting: the connection, what goes before the
+/// first line, and how long it took (ms).
+async fn open(
+    to: SocketAddr,
+    source: Option<Ipv4Addr>,
+    password: &str,
+    wait: &Patience,
+) -> Result<(TcpStream, String, f64), (Depth, String)> {
+    let start = Instant::now();
+    let connect = async {
+        match (to.ip(), source) {
+            (IpAddr::V4(_), Some(src)) => {
+                let s = TcpSocket::new_v4()?;
+                s.bind(SocketAddr::new(IpAddr::V4(src), 0))?;
+                s.connect(to).await
+            }
+            _ => TcpStream::connect(to).await,
+        }
+    };
+    let mut s = match tokio::time::timeout(wait.left(), connect).await {
+        Ok(Ok(s)) => s,
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+            return Err((Depth::Reachable, "PJLink: connection refused".into()))
+        }
+        Ok(Err(e)) => return Err((Depth::Reachable, format!("PJLink: {e}"))),
+        Err(_) => return Err((Depth::Reachable, "PJLink: no answer in time".into())),
+    };
+    let first = line(&mut s, wait.left())
+        .await
+        .map_err(|e| (Depth::Port, e))?;
+    let ms = start.elapsed().as_secs_f64() * 1000.0;
+    let g = greeting(&first).ok_or((Depth::Port, "answers, but not PJLink".to_string()))?;
+    if matches!(g, Greeting::Password(_)) && password.is_empty() {
+        return Err((
+            Depth::Answers,
+            "the projector wants its PJLink password".into(),
+        ));
+    }
+    let before = login(&g, password);
+    Ok((s, before, ms))
+}
+
+/// Where a command goes.
+pub(crate) struct Projector {
+    pub address: String,
+    pub port: u16,
+    pub password: String,
+    pub source: Option<Ipv4Addr>,
+}
+
+/// What came of a command the projector did not refuse.
+pub(crate) struct Told {
+    pub text: String,
+    /// It was so already: nothing to wait for.
+    pub reached: bool,
+}
+
+/// Sends `command` once: asks first what the projector does right now, and
+/// does not try again when it refuses.
+pub(crate) async fn tell(to: &Projector, command: &Command) -> Result<Told, String> {
+    let text = command.line().ok_or("this is no input of a projector")?;
+    let wait = Patience {
+        each: COMMAND_WAIT,
+        until: Instant::now() + 2 * COMMAND_WAIT,
+    };
+    let ip = Target::new(&to.address).ip(COMMAND_WAIT).await?;
+    let at = SocketAddr::new(ip, to.port);
+    let (mut s, login, _) = open(at, to.source, &to.password, &wait)
+        .await
+        .map_err(|(_, e)| e)?;
+    let first = login + &question("POWR");
+    s.write_all(first.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut r = Reading::default();
+    r.take(&line(&mut s, wait.left()).await?)?;
+    match before(command, r.power) {
+        Before::Send => {}
+        Before::Fine(why) => {
+            return Ok(Told {
+                text: why.into(),
+                reached: matches!(r.power, Some(Power::On | Power::Standby)),
+            })
+        }
+        Before::No(why) => return Err(why.into()),
+    }
+    s.write_all(text.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    let text = match (line(&mut s, COMMAND_WAIT).await, command) {
+        (Ok(l), _) => {
+            answer(&l)?;
+            "the projector took the command".into()
+        }
+        // It may do it all the same: its state will show.
+        (Err(_), Command::Power(_)) => "sent, but the projector did not confirm it".into(),
+        (Err(e), _) => return Err(format!("sent, but not confirmed: {e}")),
+    };
+    Ok(Told {
+        text,
+        reached: false,
+    })
+}
+
 impl Probe for PjLinkProbe {
     fn cost(&self, _ctx: &Ctx) -> u32 {
-        3 + QUESTIONS.len() as u32
+        3 + QUESTIONS.len() as u32 + u32::from(self.inputs.is_none())
     }
 
     fn run<'a>(&'a mut self, ctx: &'a Ctx) -> BoxFut<'a, ProbeResult> {

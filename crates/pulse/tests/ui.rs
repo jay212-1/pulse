@@ -211,7 +211,7 @@ fn inventory_bulk_changes_and_delete_with_confirmation() {
     assert_eq!(h.state().page, Page::Inventory);
     h.get_by_label("Select all").click();
     settle(&mut h);
-    h.get_by_label("15 devices selected");
+    h.get_by_label("16 devices selected");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Optional")
         .click();
     settle(&mut h);
@@ -224,10 +224,10 @@ fn inventory_bulk_changes_and_delete_with_confirmation() {
     h.get_by_label("Delete…").click();
     settle(&mut h);
     // Nothing gone before the confirmation.
-    assert_eq!(h.state().profile().unwrap().devices.len(), 15);
+    assert_eq!(h.state().profile().unwrap().devices.len(), 16);
     h.get_by_label("Cancel").click();
     settle(&mut h);
-    assert_eq!(h.state().profile().unwrap().devices.len(), 15);
+    assert_eq!(h.state().profile().unwrap().devices.len(), 16);
     h.get_by_label("Select none").click();
     settle(&mut h);
     h.get_by_label("FOH desk").click();
@@ -248,7 +248,7 @@ fn inventory_bulk_changes_and_delete_with_confirmation() {
     h.get_by_label("Delete").click();
     settle(&mut h);
     let p = h.state().profile().unwrap();
-    assert_eq!(p.devices.len(), 14);
+    assert_eq!(p.devices.len(), 15);
     assert!(p.devices.iter().all(|d| d.name != "FOH desk"));
 }
 
@@ -431,7 +431,7 @@ fn show_mode_is_calm_and_the_light_window_opens() {
     h.get_by_label("Problem IEM rack: Down");
     // OK devices are not shown one by one, and there is no navigation.
     assert!(h.query_by_label("Device FOH desk: OK").is_none());
-    assert!(h.query_by_label("Inventory  (15)").is_none());
+    assert!(h.query_by_label("Inventory  (16)").is_none());
     h.get_by_label("Sound on new problems");
     assert!(!h.state().settings.sound, "the sound is off by default");
     shot(&mut h, "show");
@@ -446,7 +446,7 @@ fn show_mode_is_calm_and_the_light_window_opens() {
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Check")
         .click();
     settle(&mut h);
-    h.get_by_label("Inventory  (15)");
+    h.get_by_label("Inventory  (16)");
 }
 
 #[test]
@@ -577,7 +577,7 @@ fn devices_come_over_from_a_blueprint_exchange_file() {
     settle(&mut h);
     h.get_by_label("Blueprint: 2 devices added, 1 without an address (switched off)");
     let p = h.state().profile().unwrap();
-    assert_eq!(p.devices.len(), 17);
+    assert_eq!(p.devices.len(), 18);
     let si = p.devices.iter().find(|d| d.name == "Si Impact").unwrap();
     assert!(si
         .checks
@@ -802,6 +802,98 @@ fn a_sleeping_computer_is_woken_from_its_card_but_not_in_show_mode() {
     h.state_mut().page = Page::Log;
     settle(&mut h);
     shot(&mut h, "wake-log");
+}
+
+#[test]
+fn a_projector_is_switched_off_only_after_a_question() {
+    const NAME: &str = "Stage projector";
+    let mut h = harness();
+    h.get_by_label("Try the demo").click();
+    settle(&mut h);
+    wait(&mut h, "the projector on", 20, |a| {
+        device_status(a, NAME) == Status::Ok
+    });
+    let counted = |h: &Harness<'static, App>| actions(h.state(), NAME).len();
+    h.get_by_label("Device Stage projector: OK").click();
+    settle(&mut h);
+    shot(&mut h, "projector-on");
+    // Asked every time; "Cancel" and Show mode do nothing.
+    h.get_by_label("Power off…").click();
+    settle(&mut h);
+    h.get_by_label("Switch off Stage projector?");
+    shot(&mut h, "projector-confirm");
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+    assert!(h.query_by_label("Switch off").is_none());
+    h.get_by_label("Power off…").click();
+    settle(&mut h);
+    h.state_mut().mode = pulse::Mode::Show;
+    settle(&mut h);
+    assert!(h.query_by_label("Switch off").is_none());
+    h.get_by_label("Power off…").click();
+    h.get_by_label("Picture off").click();
+    settle(&mut h);
+    shot(&mut h, "projector-locked");
+    h.state_mut().mode = pulse::Mode::Check;
+    settle(&mut h);
+    assert!(h.query_by_label("Switch off").is_none());
+    assert_eq!(counted(&h), 0);
+
+    h.get_by_label("Picture off").click();
+    wait(&mut h, "no picture", 10, |a| actions(a, NAME).len() == 1);
+    std::thread::sleep(Duration::from_millis(500));
+    settle(&mut h);
+    h.get_by_label("On, picture off");
+
+    h.get_by_label("Power off…").click();
+    settle(&mut h);
+    h.get_by_label("Switch off").click();
+    wait(&mut h, "switching off", 10, |a| {
+        a.tiles()
+            .iter()
+            .any(|t| t.name == NAME && t.cause.starts_with("switching off…"))
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    settle(&mut h);
+    h.get_by_label("Cooling down");
+    shot(&mut h, "projector-cooling");
+    wait(&mut h, "off", 30, |a| actions(a, NAME).len() == 3);
+    settle(&mut h);
+    h.get_by_label("Off");
+    assert_eq!(device_status(h.state(), NAME), Status::Unknown);
+    shot(&mut h, "projector-off");
+
+    // On again with its area, then off for the area: the names are asked about.
+    h.get_by_label("Actions for Video").click();
+    settle(&mut h);
+    shot(&mut h, "projector-area-menu");
+    h.get_by_label("Projectors: power on").click();
+    wait(&mut h, "on again", 30, |a| {
+        device_status(a, NAME) == Status::Ok
+    });
+    h.get_by_label("Actions for Video").click();
+    settle(&mut h);
+    h.get_by_label("Projectors: power off…").click();
+    settle(&mut h);
+    shot(&mut h, "projector-area-confirm");
+    h.get_by_label("Switch off Stage projector?");
+    h.get_by_label("Cancel").click();
+    settle(&mut h);
+
+    // Ticked devices.
+    h.state_mut().page = Page::Inventory;
+    settle(&mut h);
+    h.get_by_label("Select all").click();
+    settle(&mut h);
+    let before = counted(&h);
+    h.get_by_label("Power off…").click();
+    settle(&mut h);
+    shot(&mut h, "projector-selected");
+    h.get_by_label("Switch off").click();
+    wait(&mut h, "the ticked ones switched off", 10, |a| {
+        actions(a, NAME).len() > before
+    });
+    assert!(h.query_by_label("Switch off").is_none());
 }
 
 #[test]

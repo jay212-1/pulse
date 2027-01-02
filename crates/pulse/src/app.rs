@@ -248,6 +248,7 @@ impl App {
         self.mode = Mode::Check;
         self.preshow = PreShowState::default();
         self.show = ShowState::default();
+        self.control = Default::default();
         let ctx = self.ctx.clone();
         let mut opts = Options {
             on_change: Some(Arc::new(move || ctx.request_repaint())),
